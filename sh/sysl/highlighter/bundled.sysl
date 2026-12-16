@@ -6,19 +6,21 @@ import sysl.text.{from_utf8, to_lower}
 // compiling, so a program finds its grammars without a file beside it. Only the grammars a program
 // can reach are laid down.
 
-/** The `.tmLanguage.json` text of a grammar this package carries, by language name — `bash` (or
- * `shell`, `sh`, `zsh`), `css`, `go`, `html`, `javascript` (`js`, `jsx`), `json`, `python` (`py`),
+/** The `.tmLanguage.json` text of a grammar this package carries, by language name — `avin`, `bash` (or
+ * `shell`, `sh`, `zsh`), `css`, `go`, `html`, `javascript` (`js`, `jsx`), `json`, `lavin` (Literate Avin, with the Avin grammar merged in), `python` (`py`),
  * `rust` (`rs`), `sysl`, `tsx`, `typescript` (`ts`), `xml` or `yaml` (`yml`) — in any case. `None`
  * for any other name. Hand it to `from_json`.
  */
 grammar_for_language(name: string) -> Option[string]
     val bytes = to_lower(name) match
+        "avin" -> embed("../../../grammars/avin.tmLanguage.json")
         "bash" | "shell" | "sh" | "zsh" -> embed("../../../grammars/bash.tmLanguage.json")
         "css" -> embed("../../../grammars/css.tmLanguage.json")
         "go" -> embed("../../../grammars/go.tmLanguage.json")
         "html" -> embed("../../../grammars/html.tmLanguage.json")
         "javascript" | "js" | "jsx" -> embed("../../../grammars/javascript.tmLanguage.json")
         "json" -> embed("../../../grammars/json.tmLanguage.json")
+        "lavin" -> embed("../../../grammars/lavin.tmLanguage.json")
         "python" | "py" -> embed("../../../grammars/python.tmLanguage.json")
         "rust" | "rs" -> embed("../../../grammars/rust.tmLanguage.json")
         "sysl" -> embed("../../../grammars/sysl.tmLanguage.json")

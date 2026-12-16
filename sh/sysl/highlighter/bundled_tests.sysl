@@ -1,11 +1,12 @@
 module sh.sysl.highlighter
 @tests
 
+import sysl.buf.Buf
 import sysl.text.join
 
 // The grammars carried inside the package, against the files in `grammars/` they were embedded from.
 
-private carried() -> []string = ["bash", "css", "go", "html", "javascript", "json", "python", "rust", "sysl", "tsx", "typescript", "xml", "yaml"]
+private carried() -> []string = ["avin", "bash", "css", "go", "html", "javascript", "json", "lavin", "python", "rust", "sysl", "tsx", "typescript", "xml", "yaml"]
 
 @test("bundled: every carried grammar is its file in grammars/, byte for byte, and loads with no warning")
 bundled_all()
@@ -29,11 +30,111 @@ bundled_aliases()
 
 @test("bundled: an extension reaches its language's grammar")
 bundled_extensions()
-    val cases = [("py", "python"), ("pyi", "python"), ("rs", "rust"), ("ts", "typescript"), ("mts", "typescript"), ("tsx", "tsx"), ("js", "javascript"), ("mjs", "javascript"), ("jsx", "javascript"), ("json", "json"), ("jsonc", "json"), ("go", "go"), ("css", "css"), ("html", "html"), ("HTM", "html"), ("xml", "xml"), ("svg", "xml"), ("yaml", "yaml"), ("yml", "yaml"), ("sh", "bash"), ("zsh", "bash"), ("sysl", "sysl")]
+    val cases = [("py", "python"), ("pyi", "python"), ("rs", "rust"), ("ts", "typescript"), ("mts", "typescript"), ("tsx", "tsx"), ("js", "javascript"), ("mjs", "javascript"), ("jsx", "javascript"), ("json", "json"), ("jsonc", "json"), ("go", "go"), ("css", "css"), ("html", "html"), ("HTM", "html"), ("xml", "xml"), ("svg", "xml"), ("yaml", "yaml"), ("yml", "yaml"), ("sh", "bash"), ("zsh", "bash"), ("sysl", "sysl"), ("avin", "avin"), ("lavin", "lavin")]
 
     for c in cases
         assert(grammar_for_extension(c.0) == grammar_for_language(c.1), c.0)
         assert(grammar_for_extension(c.0).is_some(), c.0)
+
+private has_scope(t: Token, scope: string) -> bool
+    for s in t.scopes.view()
+        if s == scope then return true
+
+    false
+
+// The token of a line whose text is `text`.
+private token_of(ts: Buf[Token], text: string) -> Token
+    for t in ts.view()
+        if t.text == text then return t
+
+    assert(false, s"no token ${text}")
+    ts[0]
+
+@test("bundled: avin and lavin are carried, by name and by extension, and load with no warning")
+bundled_avin_found()
+    assert(grammar_for_extension("avin") == grammar_for_language("avin"))
+    assert(grammar_for_extension("lavin") == grammar_for_language("lavin"))
+    assert(grammar_for_extension("AVIN") == grammar_for_language("avin"))
+    assert(grammar_for_extension("Lavin") == grammar_for_language("lavin"))
+    assert(grammar_for_extension("avin").is_some())
+    assert(grammar_for_extension("lavin").is_some())
+    assert(grammar_for_extension("avin") != grammar_for_extension("lavin"))
+
+    for lang in ["avin", "lavin"]
+        val h = from_json(grammar_for_language(lang).expect(lang)).expect(lang)
+
+        assert(h.load_warnings().len() == 0, s"${lang}: ${join(h.load_warnings().view(), "; ")}")
+
+@test("bundled: avin tokenizes a declaration, a number and a comment")
+bundled_avin_tokens()
+    val h = from_json(grammar_for_extension("avin").expect("avin")).expect("loads")
+    val ts = h.tokenize_line("val n = 42 // note", h.initial_state()).expect("tokenizes").tokens
+
+    assert(has_scope(token_of(ts, "val"), "keyword.declaration.avin"))
+    assert_eq(h.category_of(token_of(ts, "val")), "keyword")
+    assert(has_scope(token_of(ts, "42"), "constant.numeric.integer.avin"))
+    assert_eq(h.category_of(token_of(ts, "42")), "number")
+    assert_eq(h.category_of(token_of(ts, "//")), "comment")
+    assert_eq(h.category_of(token_of(ts, " note")), "comment")
+
+@test("bundled: lavin sets prose apart and colours the program lines and an avin fence as Avin")
+bundled_lavin_tokens()
+    val h = from_json(grammar_for_extension("lavin").expect("lavin")).expect("loads")
+
+    // A program line: indented four columns.
+    val prog = h.tokenize_line("    val n = 42", h.initial_state()).expect("tokenizes")
+    val v = token_of(prog.tokens, "val")
+
+    assert(has_scope(v, "source.avin"))
+    assert(has_scope(v, "keyword.declaration.avin"))
+    assert_eq(h.category_of(v), "keyword")
+    assert_eq(h.category_of(token_of(prog.tokens, "42")), "number")
+
+    // A prose line is under meta.prose.lavin and is no program.
+    val prose = h.tokenize_line("Some words here.", h.initial_state()).expect("tokenizes")
+
+    assert(has_scope(prose.tokens[0], "meta.prose.lavin"))
+    assert(!has_scope(prose.tokens[0], "source.avin"))
+
+    // An avin fence: the line inside it is coloured as Avin, with the fence's state carried over.
+    val open = h.tokenize_line("```avin", h.initial_state()).expect("tokenizes")
+    val inner = h.tokenize_line("val s = 1", open.state).expect("tokenizes")
+    val iv = token_of(inner.tokens, "val")
+
+    assert(has_scope(iv, "markup.fenced_code.block.markdown"))
+    assert(has_scope(iv, "keyword.declaration.avin"))
+    assert_eq(h.category_of(iv), "keyword")
+
+    // Any other fence is set as written.
+    val other = h.tokenize_line("```text", h.initial_state()).expect("tokenizes")
+    val raw = h.tokenize_line("val s = 1", other.state).expect("tokenizes")
+
+    assert(!has_scope(raw.tokens[0], "keyword.declaration.avin"))
+
+@test("bundled: category_of_scopes answers what category_of answers on the same tokens")
+bundled_category_of_scopes()
+    val h = from_json(grammar_for_extension("avin").expect("avin")).expect("loads")
+    val ts = h.tokenize_line("val s = \"a\" + 7 // c", h.initial_state()).expect("tokenizes").tokens
+
+    assert(ts.len() > 5)
+
+    for t in ts.view()
+        assert_eq(category_of_scopes(t.scopes.view()), h.category_of(t), t.text)
+
+    assert_eq(category_of_scopes(token_of(ts, "val").scopes.view()), "keyword")
+
+@test("bundled: category_of_scopes on a bare scope list")
+bundled_category_of_scopes_bare()
+    assert_eq(category_of_scopes([]), "")
+    assert_eq(category_of_scopes(["source.avin"]), "")
+    assert_eq(category_of_scopes(["source.avin", "keyword.declaration.avin"]), "keyword")
+
+    // The innermost scope with a category wins.
+    assert_eq(category_of_scopes(["source.avin", "string.quoted.double.avin", "constant.character.escape.avin"]), "variable")
+
+    // A definition punctuation defers to the nearest enclosing category; alone it is punctuation.
+    assert_eq(category_of_scopes(["source.avin", "string.quoted.double.avin", "punctuation.definition.string.begin.avin"]), "string")
+    assert_eq(category_of_scopes(["source.avin", "punctuation.definition.string.begin.avin"]), "punctuation")
 
 @test("bundled: a language or extension the package carries no grammar for is None")
 bundled_absent()

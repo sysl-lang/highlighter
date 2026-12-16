@@ -49,6 +49,7 @@ what every one of these grammars is written and tested against (see *How it toke
 | `LineTokens(tokens, state)`, `LineState` | what `tokenize_line` answers; a state is opaque, never changes, copies as a reference, and has `==` |
 | `grammar_for_language(name)`, `grammar_for_extension(ext) -> Option[string]` | the `.tmLanguage.json` text of a grammar this package carries, for `from_json` — see *The grammars* |
 | `Token(text, scopes)` | a piece of a line and its scopes, outermost first — the grammar's scope, then one per enclosing rule and capture |
+| `category_of_scopes(scopes: []const string)` | what `h.category_of` answers for a token with that scope stack (outermost first), without building a `Token` |
 | `category(scope)`, `h.category_of(token)` | the rendering category of a scope; a token's is read from its whole scope stack: its innermost scope that has one, where a `punctuation.definition.*` scope defers to the nearest enclosing one that has one (a string's quotes are `string`, a comment's marker `comment`) |
 | `h.load_warnings() -> Buf[string]` | every pattern that did not compile, with Oniguruma's reason; the rule holding it is left out and the rest of the grammar works |
 | `Classes(prefix)`, `classes()`, `Inline(theme)` | how `highlight` writes a span: `class="hl-keyword"`, or `style="color:#c678dd"` |
@@ -226,6 +227,8 @@ pays nothing.
 
 | grammar | names | extensions | SHA-256 |
 |---|---|---|---|
+| `avin.tmLanguage.json` | `avin` | `avin` | `180db6d021b1758b09a2d42101c1a3338594677b0530e744b5d0753d670853a8` |
+| `lavin.tmLanguage.json` | `lavin` | `lavin` | `ce24047a96ea4998805110a4479f96cf96cd038f19ccca1312a5e630ff269811` |
 | `bash.tmLanguage.json` | `bash`, `shell`, `sh`, `zsh` | `sh`, `bash`, `zsh`, `ksh` | `838a597b9bbc29bcfc89ca0190118550ae57517ec3e4b4baa1f8500edcf601d1` |
 | `css.tmLanguage.json` | `css` | `css` | `9678e7410bd051eafc1ad51d3c8562885a17e7d61602d76cc5030d06520724cd` |
 | `go.tmLanguage.json` | `go` | `go` | `de8f2fa64ff273ecd3bfd815164c460e2e406759fb7c8ffabf6cb3639a0efc5f` |
@@ -250,6 +253,14 @@ project's work, under that project's licence; each file's `information_for_contr
 It is a byte-identical copy of `docs/grammars/sysl.tmLanguage.json` at sysl commit
 [`faf3b48a`](https://github.com/sysl-lang/sysl/commit/faf3b48a1a50cd8a3a184c8d6db00b876d2c37b0);
 a change to it is made there and copied here.
+
+`avin.tmLanguage.json` and `lavin.tmLanguage.json` are Avin's and Literate Avin's grammars from the
+avin repository (`editors/vscode/syntaxes/`, ISC like this package). Literate Avin includes
+`source.avin` from outside its file, and an `include` here resolves only within the grammar given to
+`from_json`, so `lavin.tmLanguage.json` is generated: `node tools/make-lavin.js
+<avin repo>/editors/vscode/syntaxes grammars` copies the Avin grammar byte for byte and writes
+Literate Avin with Avin's rules merged into its repository under an `avin-` prefix. Re-run it when the
+avin grammars change; the scopes are unchanged.
 
 ## Licence
 

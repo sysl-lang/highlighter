@@ -208,14 +208,21 @@ private entity(c: u8) -> string
     ""
 end entity
 
-private token_category(t: Token) -> string
+private token_category(t: Token) -> string = category_of_scopes(t.scopes.view())
+
+/** The rendering category of a scope stack, outermost scope first, read as `Highlighter.category_of`
+ * reads a token's: the category of the innermost scope that has one, except that a
+ * `punctuation.definition.*` scope defers to the nearest enclosing scope that has one and is
+ * `punctuation` only where nothing encloses it with a category. `""` where no scope has one.
+ */
+category_of_scopes(scopes: []const string) -> string
     var deferred = false
-    var i = t.scopes.len()
+    var i = scopes.len
 
     while i > 0
         i -= 1
 
-        val scope = t.scopes[i]
+        val scope = scopes[i]
         val cat = category(scope)
 
         if cat.len > 0
@@ -224,7 +231,7 @@ private token_category(t: Token) -> string
             deferred = true
 
     if deferred then "punctuation" else ""
-end token_category
+end category_of_scopes
 
 private colour_of(cat: string, theme: Theme) -> string
     if cat == "" then return ""
