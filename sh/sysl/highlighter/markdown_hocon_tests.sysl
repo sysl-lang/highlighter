@@ -1,0 +1,545 @@
+module sh.sysl.highlighter
+@tests
+
+import sysl.buf.{Buf, buf}
+import sysl.fs.read_bytes
+import sysl.text.{from_utf8, join, split}
+
+// The carried Markdown and HOCON grammars: the scopes of every construct, the fenced blocks that are
+// coloured as the language they name, and the categories the scopes map to.
+
+private hl(ext: string) -> Highlighter = from_json(grammar_for_extension(ext).expect(ext)).expect("the grammar loads")
+
+// Every line of `text`, in order from the initial state: each line's tokens, and the state after the last.
+private lines_of(h: Highlighter, text: string) -> (Buf[Buf[Token]], LineState)
+    var out: Buf[Buf[Token]] = buf()
+    var state = h.initial_state()
+
+    for line in split(text, "\n")
+        val r = h.tokenize_line(line, state).expect("the line tokenizes")
+
+        out.push(r.tokens)
+        state = r.state
+
+    (out, state)
+end lines_of
+
+// The state at the top level of a document, after its first line: no pair is open.
+private settled(h: Highlighter) -> LineState = h.tokenize_line("", h.initial_state()).expect("the line tokenizes").state
+
+private holds(t: Token, scope: string) -> bool
+    for s in t.scopes.view()
+        if s == scope then return true
+
+    false
+
+// The `n`th token (from 0) whose text is `text`, searching the lines in order.
+private nth(ls: Buf[Buf[Token]], text: string, n: usize) -> Token
+    var seen: usize = 0
+
+    for line in ls.view()
+        for t in line.view()
+            if t.text == text
+                if seen == n then return t
+
+                seen += 1
+
+    assert(false, s"no token ${text} number ${n}")
+    ls[0][0]
+
+private tok(ls: Buf[Buf[Token]], text: string) -> Token = nth(ls, text, 0)
+
+// The first token of one line whose text is `text`.
+private tok_in(line: Buf[Token], text: string) -> Token
+    for t in line.view()
+        if t.text == text then return t
+
+    assert(false, s"no token ${text}")
+    line[0]
+
+// Asserts that the first token whose text is `text` is inside `scope` and answers `cat`.
+private expect(h: Highlighter, ls: Buf[Buf[Token]], text: string, scope: string, cat: string)
+    val t = tok(ls, text)
+
+    assert(holds(t, scope), s"${text} is not in ${scope}: ${join(t.scopes.view(), " ")}")
+    assert_eq(h.category_of(t), cat, text)
+
+private joined(line: Buf[Token]) -> string
+    var s = ""
+
+    for t in line.view()
+        s = s + t.text
+
+    s
+
+private read_text(p: string) -> string = from_utf8(read_bytes(p).expect(s"${p} reads")).expect(s"${p} is UTF-8")
+
+private repo_file(name: string) -> string
+    val here = __FILE__
+
+    s"${here[0..<here.last_index_of("/sh/sysl/highlighter/").unwrap()]}/${name}"
+
+// ---- HOCON
+
+@test("hocon: both comment forms, to the end of the line, also after a value")
+hocon_comments()
+    val h = hl("hocon")
+    val (ls, _) = lines_of(h, "// slash\n# hash\na = 1 // after\nb = 2 # after")
+
+    expect(h, ls, "//", "comment.line.double-slash.hocon", "comment")
+    expect(h, ls, " slash", "comment.line.double-slash.hocon", "comment")
+    expect(h, ls, "#", "comment.line.number-sign.hocon", "comment")
+    expect(h, ls, " hash", "comment.line.number-sign.hocon", "comment")
+    assert(holds(nth(ls, " after", 0), "comment.line.double-slash.hocon"))
+    assert(holds(nth(ls, " after", 1), "comment.line.number-sign.hocon"))
+
+    // The values before them are still values.
+    expect(h, ls, "1", "constant.numeric.hocon", "number")
+    expect(h, ls, "2", "constant.numeric.hocon", "number")
+
+@test("hocon: keys, dotted paths, quoted keys, and the three separators")
+hocon_keys_and_separators()
+    val h = hl("hocon")
+    val (ls, _) = lines_of(h, "a.b-c = 1\n\"q k\": 2\nd += 3\ne { f : 4 }\n5 = five")
+
+    expect(h, ls, "a.b-c", "entity.name.tag.hocon", "function")
+    expect(h, ls, "=", "keyword.operator.assignment.hocon", "keyword")
+    expect(h, ls, ":", "keyword.operator.assignment.hocon", "keyword")
+    expect(h, ls, "+=", "keyword.operator.assignment.append.hocon", "keyword")
+    expect(h, ls, "q k", "string.quoted.double.hocon", "string")
+    assert(holds(nth(ls, "d", 0), "entity.name.tag.hocon"))
+    assert(holds(nth(ls, "e", 0), "entity.name.tag.hocon"))
+    assert(holds(nth(ls, "f", 0), "entity.name.tag.hocon"))
+    expect(h, ls, "{", "punctuation.section.braces.hocon", "punctuation")
+
+    // A number at the head of a line, ahead of `=`, is a key.
+    assert(holds(tok(ls, "5"), "entity.name.tag.hocon"))
+    assert(!holds(tok(ls, "5"), "constant.numeric.hocon"))
+
+    // A quoted key is a key, a quoted value is not.
+    val q = tok(ls, "\"")
+    assert(holds(q, "string.quoted.double.hocon"))
+
+@test("hocon: a double-quoted string, its escapes, and an escape that is not one")
+hocon_strings()
+    val h = hl("hocon")
+    val (ls, _) = lines_of(h, "a = \"x\\ny\\u00e9-\\\"z\"\nb = \"bad\\q\"")
+
+    expect(h, ls, "x", "string.quoted.double.hocon", "string")
+    expect(h, ls, "\\n", "constant.character.escape.hocon", "variable")
+    expect(h, ls, "\\u00e9", "constant.character.escape.hocon", "variable")
+    expect(h, ls, "\\\"", "constant.character.escape.hocon", "variable")
+    expect(h, ls, "z", "string.quoted.double.hocon", "string")
+    assert(holds(tok(ls, "\\q"), "invalid.illegal.escape.hocon"))
+
+    // A string left open ends with its line.
+    val (open, st) = lines_of(h, "c = \"open\nd = 1")
+
+    assert(holds(tok(open, "open"), "string.quoted.double.hocon"))
+    assert(holds(tok(open, "1"), "constant.numeric.hocon"))
+    assert(st == lines_of(h, "d = 1").1)
+
+@test("hocon: a triple-quoted string runs across lines and holds comments, quotes, substitutions and escapes as text")
+hocon_triple_quoted()
+    val h = hl("hocon")
+    val (ls, st) = lines_of(h, "t = \"\"\"raw // not a comment\nline \\n ${not.sub} \"q\" # no\n\"\"\"\nafter = 1")
+
+    expect(h, ls, "\"\"\"", "string.quoted.triple.hocon", "string")
+    expect(h, ls, "raw // not a comment", "string.quoted.triple.hocon", "string")
+    expect(h, ls, "line \\n ${not.sub} \"q\" # no", "string.quoted.triple.hocon", "string")
+    assert(!holds(tok(ls, "line \\n ${not.sub} \"q\" # no"), "constant.character.escape.hocon"))
+
+    // The closing run is the string's end; what follows is HOCON again.
+    assert(holds(nth(ls, "\"\"\"", 1), "punctuation.definition.string.end.hocon"))
+    expect(h, ls, "after", "entity.name.tag.hocon", "function")
+    expect(h, ls, "1", "constant.numeric.hocon", "number")
+
+    // Three quotes closed by a fourth keep the extra quote in the string.
+    val (four, _) = lines_of(h, "a = \"\"\"x\"\"\"\"\nb = 1")
+
+    assert(holds(tok(four, "b"), "entity.name.tag.hocon"))
+
+    // Left open at the end, the state is not the initial one.
+    val (_, open) = lines_of(h, "a = \"\"\"x")
+
+    assert(open != settled(h))
+    assert(st == settled(h))
+
+@test("hocon: numbers, units, booleans, null, and a version that is a string")
+hocon_scalars()
+    val h = hl("hocon")
+    val (ls, _) = lines_of(h, "a = [1, -2, 3.5, 1e3, 2.5E-2, 10s, 512MB, true, false, null, trueish, 0.2.4, 007]")
+
+    for n in ["1", "-2", "3.5", "1e3", "2.5E-2", "10", "512"]
+        expect(h, ls, n, "constant.numeric.hocon", "number")
+
+    expect(h, ls, "s", "keyword.other.unit.hocon", "keyword")
+    expect(h, ls, "MB", "keyword.other.unit.hocon", "keyword")
+    expect(h, ls, "true", "constant.language.boolean.hocon", "variable")
+    expect(h, ls, "false", "constant.language.boolean.hocon", "variable")
+    expect(h, ls, "null", "constant.language.null.hocon", "variable")
+
+    // Words that only begin like one, and a number with two points, are unquoted strings.
+    expect(h, ls, "trueish", "string.unquoted.hocon", "string")
+    expect(h, ls, "0.2.4", "string.unquoted.hocon", "string")
+    expect(h, ls, "007", "string.unquoted.hocon", "string")
+    expect(h, ls, "[", "punctuation.section.brackets.hocon", "punctuation")
+    expect(h, ls, ",", "punctuation.separator.comma.hocon", "punctuation")
+
+@test("hocon: substitutions, required and optional, with a quoted part in the path")
+hocon_substitutions()
+    val h = hl("hocon")
+    val (ls, _) = lines_of(h, "a = ${b.c}\nd = ${?e}\nf = ${g.\"h i\"}\nj = pre${k}post")
+
+    expect(h, ls, "${", "punctuation.definition.substitution.begin.hocon", "punctuation")
+    expect(h, ls, "b.c", "variable.other.substitution.hocon", "variable")
+    expect(h, ls, "}", "punctuation.definition.substitution.end.hocon", "punctuation")
+    expect(h, ls, "?", "keyword.operator.optional.hocon", "keyword")
+    expect(h, ls, "e", "variable.other.substitution.hocon", "variable")
+    assert(holds(tok(ls, "h i"), "string.quoted.double.hocon"))
+    assert(holds(tok(ls, "h i"), "meta.substitution.hocon"))
+
+    // Text around a substitution is unquoted; the substitution is its own token.
+    expect(h, ls, "pre", "string.unquoted.hocon", "string")
+    expect(h, ls, "post", "string.unquoted.hocon", "string")
+    expect(h, ls, "k", "variable.other.substitution.hocon", "variable")
+
+@test("hocon: include, in each of its forms")
+hocon_include()
+    val h = hl("hocon")
+    val (ls, _) = lines_of(h, "include \"a.conf\"\ninclude file(\"b\")\ninclude required(url(\"c\"))\ninclude classpath(\"d\")\ninclude = 1")
+
+    expect(h, ls, "include", "keyword.control.include.hocon", "keyword")
+    assert(holds(nth(ls, "include", 1), "keyword.control.include.hocon"))
+    assert(holds(nth(ls, "include", 2), "keyword.control.include.hocon"))
+    assert(holds(nth(ls, "include", 3), "keyword.control.include.hocon"))
+    expect(h, ls, "required", "support.function.include.hocon", "function")
+    expect(h, ls, "file", "support.function.include.hocon", "function")
+    expect(h, ls, "url", "support.function.include.hocon", "function")
+    expect(h, ls, "classpath", "support.function.include.hocon", "function")
+    expect(h, ls, "a.conf", "string.quoted.double.hocon", "string")
+    assert(holds(nth(ls, "(", 0), "punctuation.section.parens.hocon"))
+
+    // A key named include is a key.
+    assert(holds(nth(ls, "include", 4), "entity.name.tag.hocon"))
+
+@test("hocon: unquoted strings stop at a comment, and hold a slash and a plus that is not +=")
+hocon_unquoted()
+    val h = hl("hocon")
+    val (ls, _) = lines_of(h, "a = foo/bar+baz // c\nb = http")
+
+    expect(h, ls, "foo/bar+baz", "string.unquoted.hocon", "string")
+    expect(h, ls, "//", "comment.line.double-slash.hocon", "comment")
+    expect(h, ls, "http", "string.unquoted.hocon", "string")
+
+@test("hocon: this repository's sysl.hocon tokenizes whole, every line back to its text")
+hocon_real_file()
+    val h = hl("conf")
+    val text = read_text(repo_file("sysl.hocon"))
+    val src = split(text, "\n")
+    val (ls, st) = lines_of(h, text)
+
+    assert_eq(ls.len(), src.len)
+
+    for i in 0..<ls.len()
+        assert_eq(joined(ls[i]), src[i], s"line ${i + 1}")
+
+    assert(st == settled(h))
+
+    // `package { name = "highlighter" ... }` and the blocks around it.
+    expect(h, ls, "package", "entity.name.tag.hocon", "function")
+    expect(h, ls, "dependencies", "entity.name.tag.hocon", "function")
+    expect(h, ls, "heap", "entity.name.tag.hocon", "function")
+    expect(h, ls, "true", "constant.language.boolean.hocon", "variable")
+    expect(h, ls, "highlighter", "string.quoted.double.hocon", "string")
+    assert(holds(tok(ls, "git"), "entity.name.tag.hocon"))
+
+    // Nothing in the file is an illegal escape or left unscoped but for blank space.
+    for line in ls.view()
+        for t in line.view()
+            assert(!holds(t, "invalid.illegal.escape.hocon"), t.text)
+
+// ---- Markdown
+
+@test("markdown: ATX headings of each level, closing hashes, and emphasis inside one")
+markdown_headings()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "# One\n###### Six ##\n## Mixed *it*\n#not a heading")
+
+    expect(h, ls, "#", "markup.heading.markdown", "function")
+    expect(h, ls, "One", "entity.name.section.markdown", "function")
+    expect(h, ls, "Six", "entity.name.section.markdown", "function")
+    assert(holds(nth(ls, "######", 0), "punctuation.definition.heading.markdown"))
+    assert(holds(nth(ls, "##", 0), "punctuation.definition.heading.markdown"))
+    assert_eq(h.category_of(nth(ls, "######", 0)), "function")
+    expect(h, ls, "it", "markup.italic.markdown", "type")
+    assert(holds(tok(ls, "it"), "markup.heading.markdown"))
+
+    // No space after the hashes: a paragraph.
+    assert(!holds(tok(ls, "#not a heading"), "markup.heading.markdown"))
+
+@test("markdown: setext underlines, and a rule")
+markdown_setext_and_rule()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "Title\n=====\nSub\n--\n---\n***\n___")
+
+    expect(h, ls, "=====", "markup.heading.setext.1.markdown", "function")
+    expect(h, ls, "--", "markup.heading.setext.2.markdown", "function")
+    expect(h, ls, "---", "meta.separator.markdown", "punctuation")
+    expect(h, ls, "***", "meta.separator.markdown", "punctuation")
+    expect(h, ls, "___", "meta.separator.markdown", "punctuation")
+
+@test("markdown: strong, emphasis, strikethrough, with either marker")
+markdown_emphasis()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "**b1** __b2__ *i1* _i2_ ~~s~~ snake_case_word 2*3*4")
+
+    expect(h, ls, "b1", "markup.bold.markdown", "type")
+    expect(h, ls, "b2", "markup.bold.markdown", "type")
+    expect(h, ls, "i1", "markup.italic.markdown", "type")
+    expect(h, ls, "i2", "markup.italic.markdown", "type")
+    expect(h, ls, "s", "markup.strikethrough.markdown", "type")
+    assert(holds(nth(ls, "**", 0), "punctuation.definition.bold.markdown"))
+    assert_eq(h.category_of(nth(ls, "**", 0)), "type")
+
+    // An underscore inside a word is no emphasis.
+    for t in ls[0].view()
+        if t.text.contains("snake") then assert(!holds(t, "markup.italic.markdown"), t.text)
+
+@test("markdown: inline code, a longer run holding a shorter, an escape")
+markdown_code_spans()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "`a` and ``b ` c`` and \\* done")
+
+    expect(h, ls, "a", "markup.inline.raw.string.markdown", "string")
+    assert(holds(nth(ls, "`", 0), "punctuation.definition.raw.markdown"))
+    assert_eq(h.category_of(nth(ls, "`", 0)), "string")
+    expect(h, ls, "b ` c", "markup.inline.raw.string.markdown", "string")
+    expect(h, ls, "\\*", "constant.character.escape.markdown", "variable")
+
+@test("markdown: links, images, references, autolinks, and a definition")
+markdown_links()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "[t](http://u \"ttl\") ![alt](img.png) [r][ref] <https://a.b>\n[ref]: http://ref")
+
+    expect(h, ls, "t", "string.other.link.title.markdown", "string")
+    expect(h, ls, "http://u", "markup.underline.link.markdown", "variable")
+    expect(h, ls, "\"ttl\"", "string.other.link.description.title.markdown", "string")
+    expect(h, ls, "alt", "string.other.link.description.markdown", "string")
+    expect(h, ls, "img.png", "markup.underline.link.image.markdown", "variable")
+    expect(h, ls, "r", "string.other.link.title.markdown", "string")
+    expect(h, ls, "https://a.b", "markup.underline.link.markdown", "variable")
+    expect(h, ls, "http://ref", "markup.underline.link.markdown", "variable")
+    assert(holds(tok(ls, "ref"), "constant.other.reference.link.markdown"))
+
+@test("markdown: a block quote runs over its lines and stops at the first without a marker")
+markdown_quote()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "> one\n> **two**\n>three\nout")
+
+    expect(h, ls, " one", "markup.quote.markdown", "comment")
+    assert(holds(nth(ls, ">", 0), "punctuation.definition.quote.begin.markdown"))
+    assert_eq(h.category_of(nth(ls, ">", 0)), "comment")
+    assert(holds(tok(ls, "two"), "markup.quote.markdown"))
+    assert(holds(tok(ls, "two"), "markup.bold.markdown"))
+    assert(holds(tok(ls, "three"), "markup.quote.markdown"))
+    assert(!holds(tok(ls, "out"), "markup.quote.markdown"))
+
+@test("markdown: bulleted and numbered lists, nested items, and emphasis in an item")
+markdown_lists()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "- a\n* b\n+ c *d*\n1. e\n2) f\n  - nested\n\nafter")
+
+    for m in ["-", "*", "+", "1.", "2)"]
+        assert(holds(tok(ls, m), "punctuation.definition.list.begin.markdown"), m)
+        assert(holds(tok(ls, m), "markup.list.markdown"), m)
+
+    assert_eq(h.category_of(tok(ls, "1.")), "punctuation")
+    assert(holds(tok(ls, " a"), "markup.list.markdown"))
+    expect(h, ls, "d", "markup.italic.markdown", "type")
+    assert(holds(tok(ls, "after"), "text.html.markdown"))
+    assert(!holds(tok(ls, "after"), "markup.list.markdown"))
+
+@test("markdown: a table row, its delimiter row, and a cell with code in it")
+markdown_table()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "| a | `b` |\n|---|:-:|")
+
+    expect(h, ls, "|", "punctuation.separator.table.markdown", "punctuation")
+    expect(h, ls, "b", "markup.inline.raw.string.markdown", "string")
+    assert(holds(tok(ls, "|---|:-:|"), "markup.table.markdown"))
+
+@test("markdown: a fence naming a carried language colours its lines as that language, and the markers stay Markdown")
+markdown_embedded_fences()
+    val h = hl("md")
+
+    // The info string, the language it names, a line of that language, the token checked, its scope.
+    val cases = [
+        ("avin", "avin", "val n = 42", "val", "keyword.declaration.avin"),
+        ("sysl", "sysl", "val n = 42", "val", "keyword.declaration.sysl"),
+        ("lavin", "lavin", "    val n = 42", "val", "keyword.declaration.avin"),
+        ("bash", "bash", "echo hi", "echo", "support.function.builtin.shell"),
+        ("sh", "bash", "echo hi", "echo", "support.function.builtin.shell"),
+        ("shell", "bash", "echo hi", "echo", "support.function.builtin.shell"),
+        ("zsh", "bash", "echo hi", "echo", "support.function.builtin.shell"),
+        ("json", "json", "{\"a\": 1}", "1", "constant.numeric.json"),
+        ("jsonc", "json", "{\"a\": 1}", "1", "constant.numeric.json"),
+        ("yaml", "yaml", "a: [1, true]", "a", "entity.name.tag.yaml"),
+        ("yml", "yaml", "a: [1, true]", "a", "entity.name.tag.yaml"),
+        ("hocon", "hocon", "a = 1", "1", "constant.numeric.hocon"),
+        ("conf", "hocon", "a = 1", "1", "constant.numeric.hocon"),
+    ]
+
+    for c in cases
+        val (info, lang, code, word, scope) = c
+        val (ls, st) = lines_of(h, s"```${info}\n${code}\n```")
+        val t = tok_in(ls[1], word)
+
+        assert(holds(t, scope), s"${info}: ${word} not in ${scope}: ${join(t.scopes.view(), " ")}")
+        assert(holds(t, "markup.fenced_code.block.markdown"), info)
+        assert(holds(t, s"meta.embedded.block.${lang}"), info)
+
+        // The opening marker, the language label, and the closing marker.
+        assert(holds(ls[0][0], "punctuation.definition.markdown"), info)
+        assert_eq(h.category_of(ls[0][0]), "punctuation", info)
+        assert(holds(ls[0][1], "fenced_code.block.language.markdown"), info)
+        assert_eq(h.category_of(ls[0][1]), "type", info)
+        assert(holds(ls[2][0], "punctuation.definition.markdown"), info)
+        assert(st == settled(h), info)
+
+@test("markdown: embedded colours reach the categories, and a heading after the fence is a heading again")
+markdown_embedded_categories()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "```json\n{\"a\": [1, true, null, \"s\"]}\n```\n# After")
+
+    assert_eq(h.category_of(tok_in(ls[1], "a")), "type")
+    assert_eq(h.category_of(tok_in(ls[1], "1")), "number")
+    assert_eq(h.category_of(tok_in(ls[1], "true")), "variable")
+    assert_eq(h.category_of(tok_in(ls[1], "{")), "punctuation")
+    assert(holds(ls[3][0], "markup.heading.markdown"))
+    assert(!holds(ls[3][0], "markup.fenced_code.block.markdown"))
+
+@test("markdown: the info string may carry more words and be written in capitals; a longer or tilde fence closes only with its own")
+markdown_fence_shapes()
+    val h = hl("md")
+
+    val (a, _) = lines_of(h, "```JSON title=x\n{\"a\": 1}\n```")
+
+    assert(holds(tok(a, "1"), "constant.numeric.json"))
+
+    val (b, sb) = lines_of(h, "~~~yaml\na: 1\n~~~")
+
+    assert(holds(tok(b, "a"), "entity.name.tag.yaml"))
+    assert(sb == settled(h))
+
+    // A fence of four backticks is not closed by three: the three are text of the block.
+    val (c, sc) = lines_of(h, "````bash\necho ```\n```\necho still\n````")
+
+    assert(holds(tok(c, "echo"), "support.function.builtin.shell"))
+    assert(holds(nth(c, "echo", 1), "support.function.builtin.shell"))
+    assert(sc == settled(h))
+
+    // An info string that merely begins like a language is a plain fence.
+    val (d, _) = lines_of(h, "```jsonx\n{\"a\": 1}\n```")
+
+    assert(holds(tok(d, "{\"a\": 1}"), "markup.raw.block.markdown"))
+
+@test("markdown: any other fence, and a fence naming no language, is set as written")
+markdown_plain_fences()
+    val h = hl("md")
+    val (ls, st) = lines_of(h, "```text\nval n = 42 # not code\n```\n\n```\nbare\n```\n\n```js\nvar x = 1\n```")
+
+    expect(h, ls, "val n = 42 # not code", "markup.raw.block.markdown", "string")
+    expect(h, ls, "bare", "markup.raw.block.markdown", "string")
+    expect(h, ls, "var x = 1", "markup.raw.block.markdown", "string")
+    assert(holds(tok(ls, "text"), "fenced_code.block.language.markdown"))
+    assert(st == settled(h))
+
+@test("markdown: a fence indented under a list item is still coloured")
+markdown_nested_fence()
+    val h = hl("md")
+    val (ls, _) = lines_of(h, "1. step\n\n    ```bash\n    echo hi\n    ```\n\n2. next")
+
+    assert(holds(tok(ls, "echo"), "support.function.builtin.shell"))
+    assert(holds(tok(ls, "echo"), "markup.fenced_code.block.markdown"))
+    assert(holds(tok(ls, "2."), "punctuation.definition.list.begin.markdown"))
+
+@test("markdown: this repository's README tokenizes whole, its hocon and sysl blocks embedded")
+markdown_real_file()
+    val h = hl("markdown")
+    val text = read_text(repo_file("README.md"))
+    val src = split(text, "\n")
+    val (ls, st) = lines_of(h, text)
+
+    assert_eq(ls.len(), src.len)
+
+    for i in 0..<ls.len()
+        assert_eq(joined(ls[i]), src[i], s"line ${i + 1}")
+
+    var hocon = 0
+    var sysl = 0
+    var heads = 0
+
+    for line in ls.view()
+        for t in line.view()
+            if holds(t, "meta.embedded.block.hocon") then hocon += 1
+            if holds(t, "meta.embedded.block.sysl") then sysl += 1
+            if holds(t, "markup.heading.markdown") then heads += 1
+
+    assert(hocon > 0)
+    assert(sysl > 20)
+    assert(heads > 10)
+
+    // The first line is the heading `# highlighter`.
+    assert(holds(ls[0][0], "markup.heading.markdown"))
+    assert(st == settled(h))
+
+// ---- categories
+
+@test("category_of_scopes: Markdown's scopes, innermost with a category winning")
+category_markdown()
+    val d = "text.html.markdown"
+
+    assert_eq(category_of_scopes([d, "markup.heading.markdown", "entity.name.section.markdown"]), "function")
+    assert_eq(category_of_scopes([d, "markup.heading.markdown", "punctuation.definition.heading.markdown"]), "function")
+    assert_eq(category_of_scopes([d, "markup.heading.setext.1.markdown", "punctuation.definition.heading.setext.markdown"]), "function")
+    assert_eq(category_of_scopes([d, "markup.bold.markdown"]), "type")
+    assert_eq(category_of_scopes([d, "markup.bold.markdown", "punctuation.definition.bold.markdown"]), "type")
+    assert_eq(category_of_scopes([d, "markup.italic.markdown"]), "type")
+    assert_eq(category_of_scopes([d, "markup.strikethrough.markdown"]), "type")
+    assert_eq(category_of_scopes([d, "markup.inline.raw.string.markdown"]), "string")
+    assert_eq(category_of_scopes([d, "markup.fenced_code.block.markdown", "markup.raw.block.markdown"]), "string")
+    assert_eq(category_of_scopes([d, "markup.fenced_code.block.markdown", "fenced_code.block.language.markdown"]), "type")
+    assert_eq(category_of_scopes([d, "markup.fenced_code.block.markdown", "punctuation.definition.markdown"]), "punctuation")
+    assert_eq(category_of_scopes([d, "meta.link.inline.markdown", "markup.underline.link.markdown"]), "variable")
+    assert_eq(category_of_scopes([d, "meta.link.inline.markdown", "string.other.link.title.markdown"]), "string")
+    assert_eq(category_of_scopes([d, "markup.quote.markdown", "punctuation.definition.quote.begin.markdown"]), "comment")
+    assert_eq(category_of_scopes([d, "markup.list.markdown", "punctuation.definition.list.begin.markdown"]), "punctuation")
+    assert_eq(category_of_scopes([d, "markup.list.markdown"]), "")
+    assert_eq(category_of_scopes([d, "meta.separator.markdown"]), "punctuation")
+    assert_eq(category_of_scopes([d, "markup.table.markdown"]), "")
+    assert_eq(category_of_scopes([d]), "")
+
+    // Embedded code keeps its own category inside the fence.
+    assert_eq(category_of_scopes([d, "markup.fenced_code.block.markdown", "meta.embedded.block.avin", "keyword.declaration.avin"]), "keyword")
+
+@test("category_of_scopes: HOCON's scopes")
+category_hocon()
+    val d = "source.hocon"
+
+    assert_eq(category_of_scopes([d, "entity.name.tag.hocon"]), "function")
+    assert_eq(category_of_scopes([d, "entity.name.tag.quoted.hocon"]), "function")
+    assert_eq(category_of_scopes([d, "string.quoted.double.hocon"]), "string")
+    assert_eq(category_of_scopes([d, "string.quoted.triple.hocon"]), "string")
+    assert_eq(category_of_scopes([d, "string.unquoted.hocon"]), "string")
+    assert_eq(category_of_scopes([d, "string.quoted.double.hocon", "punctuation.definition.string.begin.hocon"]), "string")
+    assert_eq(category_of_scopes([d, "constant.numeric.hocon"]), "number")
+    assert_eq(category_of_scopes([d, "constant.language.boolean.hocon"]), "variable")
+    assert_eq(category_of_scopes([d, "constant.language.null.hocon"]), "variable")
+    assert_eq(category_of_scopes([d, "comment.line.double-slash.hocon", "punctuation.definition.comment.hocon"]), "comment")
+    assert_eq(category_of_scopes([d, "comment.line.number-sign.hocon"]), "comment")
+    assert_eq(category_of_scopes([d, "meta.substitution.hocon", "variable.other.substitution.hocon"]), "variable")
+    assert_eq(category_of_scopes([d, "meta.substitution.hocon", "punctuation.definition.substitution.begin.hocon"]), "punctuation")
+    assert_eq(category_of_scopes([d, "keyword.control.include.hocon"]), "keyword")
+    assert_eq(category_of_scopes([d, "keyword.operator.assignment.append.hocon"]), "keyword")
+    assert_eq(category_of_scopes([d, "invalid.illegal.escape.hocon"]), "")

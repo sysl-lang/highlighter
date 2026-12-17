@@ -8,7 +8,7 @@ import sysl.text.{from_utf8, to_lower}
 
 /** The `.tmLanguage.json` text of a grammar this package carries, by language name — `avin`, `bash` (or
  * `shell`, `sh`, `zsh`), `css`, `go`, `html`, `javascript` (`js`, `jsx`), `json`, `lavin` (Literate Avin, with the Avin grammar merged in), `python` (`py`),
- * `rust` (`rs`), `sysl`, `tsx`, `typescript` (`ts`), `xml` or `yaml` (`yml`) — in any case. `None`
+ * `rust` (`rs`), `hocon` (`.conf` too), `markdown` (`md`; fenced blocks in avin, sysl, lavin, bash, json, yaml and hocon are coloured as those languages), `sysl`, `tsx`, `typescript` (`ts`), `xml` or `yaml` (`yml`) — in any case. `None`
  * for any other name. Hand it to `from_json`.
  */
 grammar_for_language(name: string) -> Option[string]
@@ -17,10 +17,12 @@ grammar_for_language(name: string) -> Option[string]
         "bash" | "shell" | "sh" | "zsh" -> embed("../../../grammars/bash.tmLanguage.json")
         "css" -> embed("../../../grammars/css.tmLanguage.json")
         "go" -> embed("../../../grammars/go.tmLanguage.json")
+        "hocon" -> embed("../../../grammars/hocon.tmLanguage.json")
         "html" -> embed("../../../grammars/html.tmLanguage.json")
         "javascript" | "js" | "jsx" -> embed("../../../grammars/javascript.tmLanguage.json")
         "json" -> embed("../../../grammars/json.tmLanguage.json")
         "lavin" -> embed("../../../grammars/lavin.tmLanguage.json")
+        "markdown" | "md" -> embed("../../../grammars/markdown.tmLanguage.json")
         "python" | "py" -> embed("../../../grammars/python.tmLanguage.json")
         "rust" | "rs" -> embed("../../../grammars/rust.tmLanguage.json")
         "sysl" -> embed("../../../grammars/sysl.tmLanguage.json")
@@ -44,6 +46,7 @@ private language_of_extension(ext: string) -> string
     to_lower(ext) match
         "bash" | "sh" | "zsh" | "ksh" -> "bash"
         "htm" | "xhtml" -> "html"
+        "conf" -> "hocon"
         "mjs" | "cjs" -> "javascript"
         "pyi" | "pyw" -> "python"
         "mts" | "cts" -> "typescript"

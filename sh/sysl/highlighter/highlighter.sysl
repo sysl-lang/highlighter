@@ -155,6 +155,13 @@ from_json(text: string, mode: RenderMode = classes()) -> Result[Highlighter, str
  * | `variable` | `variable` |
  * | `support` | `type` where it holds `type`, `function` where it holds `function`, else none |
  * | `punctuation` | `punctuation` |
+ * | `markup.heading` | `function` |
+ * | `markup.bold`, `markup.italic`, `markup.strikethrough` | `type` |
+ * | `markup.inline.raw`, `markup.raw` | `string` |
+ * | `fenced_code.block.language` | `type` |
+ * | `markup.underline.link` | `variable` |
+ * | `markup.quote` | `comment` |
+ * | `meta.separator` | `punctuation` |
  *
  * A token has several scopes, and `Highlighter.category_of` reads them all: see there.
  */
@@ -175,6 +182,17 @@ category(scope: string) -> string
         if scope.contains("function") then return "function"
 
     if head == "punctuation" then return "punctuation"
+
+    if scope.starts_with("fenced_code.block.language") then return "type"
+
+    if head == "markup"
+        if scope.starts_with("markup.heading") then return "function"
+        if scope.starts_with("markup.bold") || scope.starts_with("markup.italic") || scope.starts_with("markup.strikethrough") then return "type"
+        if scope.starts_with("markup.inline.raw") || scope.starts_with("markup.raw") then return "string"
+        if scope.starts_with("markup.underline.link") then return "variable"
+        if scope.starts_with("markup.quote") then return "comment"
+
+    if scope.starts_with("meta.separator") then return "punctuation"
 
     ""
 end category

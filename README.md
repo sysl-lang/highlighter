@@ -6,7 +6,7 @@ the tokens themselves, for a renderer of your own.
 
 ```hocon
 dependencies {
-  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.2.4" }
+  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.2.5" }
 }
 ```
 
@@ -188,7 +188,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 
 ## The tests
 
-261, all against something outside the code under test:
+291, all against something outside the code under test:
 
 | file | | |
 |---|---|---|
@@ -199,6 +199,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 | `equivalence_tests.sysl` | 3 | the corpus against VS Code |
 | `lines_tests.sysl` | 19 | `tokenize_line` against `tokens` over the whole corpus, state equality (an unchanged end, a comment opened and closed, a heredoc's `end` made from its `begin`), comments and strings spanning lines, `\A`, the byte limit (1 MB, a split character, zero, pairs and `\G` across a cut line), and what is refused |
 | `bundled_tests.sysl` | 5 | the carried grammars against the files in `grammars/`, byte for byte; names, extensions, case and absences |
+| `markdown_hocon_tests.sysl` | 25 | the Markdown and HOCON grammars: every construct's scopes, a fence for each embedded language and its aliases, the closing rules of longer and tilde fences, this repository's own `README.md` and `sysl.hocon`, and the categories |
 | `readme_tests.sysl` | 4 | this README's examples, as written here, and what they print |
 | `sysl_grammar_tests.sysl` | 27 | sysl's own grammar against the sysl reference's lexical rules: nested comments, doc tags, text blocks, holes, escapes, number suffixes, `:=`, the contextual words |
 
@@ -229,6 +230,8 @@ pays nothing.
 |---|---|---|---|
 | `avin.tmLanguage.json` | `avin` | `avin` | `180db6d021b1758b09a2d42101c1a3338594677b0530e744b5d0753d670853a8` |
 | `lavin.tmLanguage.json` | `lavin` | `lavin` | `ce24047a96ea4998805110a4479f96cf96cd038f19ccca1312a5e630ff269811` |
+| `markdown.tmLanguage.json` | `markdown`, `md` | `md`, `markdown` | `50cca19c5181a689318ca3d718a91b1d876745f84bfe194bc7cc4d8e50c07331` |
+| `hocon.tmLanguage.json` | `hocon` | `hocon`, `conf` | `f6ad336f679e014950b1cea4d94bd32c27fe360a9fe48782af8fe0eb9cce3e81` |
 | `bash.tmLanguage.json` | `bash`, `shell`, `sh`, `zsh` | `sh`, `bash`, `zsh`, `ksh` | `838a597b9bbc29bcfc89ca0190118550ae57517ec3e4b4baa1f8500edcf601d1` |
 | `css.tmLanguage.json` | `css` | `css` | `9678e7410bd051eafc1ad51d3c8562885a17e7d61602d76cc5030d06520724cd` |
 | `go.tmLanguage.json` | `go` | `go` | `de8f2fa64ff273ecd3bfd815164c460e2e406759fb7c8ffabf6cb3639a0efc5f` |
@@ -261,6 +264,26 @@ avin repository (`editors/vscode/syntaxes/`, ISC like this package). Literate Av
 <avin repo>/editors/vscode/syntaxes grammars` copies the Avin grammar byte for byte and writes
 Literate Avin with Avin's rules merged into its repository under an `avin-` prefix. Re-run it when the
 avin grammars change; the scopes are unchanged.
+
+`hocon.tmLanguage.json` was written for this package from the HOCON specification, ISC like it: keys
+(dotted, quoted, ahead of `=`, `:`, `+=` or `{`), `"` and `"""` strings, numbers with their units,
+`true`/`false`/`null`, `//` and `#` comments, `${a.b}` and `${?a}` substitutions, and `include`.
+
+`markdown.tmLanguage.json` is **generated**: `node tools/make-markdown.js grammars`. VS Code's own
+Markdown grammar (`markdown-basics`, MIT) is not carried, because every paragraph, list and block quote
+in it is a `while` rule, which this engine does not read. The rules here are Literate Avin's prose rules,
+which are written to begin and end, with a fence rule for each language below. **A fenced block naming
+`avin`, `sysl`, `lavin`, `bash` (`sh`, `shell`, `zsh`), `json` (`jsonc`), `yaml` (`yml`) or `hocon`
+(`conf`) is coloured as that language**, and any other fence is set as written. An `include` here
+resolves only within the grammar given to `from_json`, so the tool merges each language's rules into the
+Markdown grammar's repository under a `<language>-` prefix, as `make-lavin.js` does; scopes are
+unchanged. Re-run it when any of those grammars change. Not recognised: indented code blocks, HTML
+blocks, and a paragraph's line continuation.
+
+The scopes need no new category. `category` reads `markup.heading` as `function`, bold, italic and
+strikethrough as `type`, inline code and raw blocks as `string`, link targets as `variable`, quotes as
+`comment`, a rule as `punctuation` and a fence's language label as `type`; list markers are
+`punctuation`. HOCON's keys are `function`, its substitutions and constants `variable`.
 
 ## Licence
 

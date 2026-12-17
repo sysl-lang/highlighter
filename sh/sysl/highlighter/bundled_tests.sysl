@@ -6,7 +6,7 @@ import sysl.text.join
 
 // The grammars carried inside the package, against the files in `grammars/` they were embedded from.
 
-private carried() -> []string = ["avin", "bash", "css", "go", "html", "javascript", "json", "lavin", "python", "rust", "sysl", "tsx", "typescript", "xml", "yaml"]
+private carried() -> []string = ["avin", "bash", "css", "go", "hocon", "html", "javascript", "json", "lavin", "markdown", "python", "rust", "sysl", "tsx", "typescript", "xml", "yaml"]
 
 @test("bundled: every carried grammar is its file in grammars/, byte for byte, and loads with no warning")
 bundled_all()
@@ -27,10 +27,16 @@ bundled_aliases()
     assert(grammar_for_language("js") == grammar_for_language("javascript"))
     assert(grammar_for_language("yml") == grammar_for_language("yaml"))
     assert(grammar_for_language("ts") == grammar_for_language("typescript"))
+    assert(grammar_for_language("MD") == grammar_for_language("markdown"))
+    assert(grammar_for_language("HOCON").is_some())
+    assert(grammar_for_language("markdown") != grammar_for_language("hocon"))
+
+    // `conf` is the extension of HOCON files, not a language name.
+    assert(grammar_for_language("conf").is_none())
 
 @test("bundled: an extension reaches its language's grammar")
 bundled_extensions()
-    val cases = [("py", "python"), ("pyi", "python"), ("rs", "rust"), ("ts", "typescript"), ("mts", "typescript"), ("tsx", "tsx"), ("js", "javascript"), ("mjs", "javascript"), ("jsx", "javascript"), ("json", "json"), ("jsonc", "json"), ("go", "go"), ("css", "css"), ("html", "html"), ("HTM", "html"), ("xml", "xml"), ("svg", "xml"), ("yaml", "yaml"), ("yml", "yaml"), ("sh", "bash"), ("zsh", "bash"), ("sysl", "sysl"), ("avin", "avin"), ("lavin", "lavin")]
+    val cases = [("py", "python"), ("pyi", "python"), ("rs", "rust"), ("ts", "typescript"), ("mts", "typescript"), ("tsx", "tsx"), ("js", "javascript"), ("mjs", "javascript"), ("jsx", "javascript"), ("json", "json"), ("jsonc", "json"), ("go", "go"), ("css", "css"), ("html", "html"), ("HTM", "html"), ("xml", "xml"), ("svg", "xml"), ("yaml", "yaml"), ("yml", "yaml"), ("sh", "bash"), ("zsh", "bash"), ("sysl", "sysl"), ("avin", "avin"), ("lavin", "lavin"), ("md", "markdown"), ("markdown", "markdown"), ("MD", "markdown"), ("hocon", "hocon"), ("conf", "hocon"), ("CONF", "hocon")]
 
     for c in cases
         assert(grammar_for_extension(c.0) == grammar_for_language(c.1), c.0)
