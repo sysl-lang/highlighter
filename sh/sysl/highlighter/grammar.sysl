@@ -15,7 +15,7 @@ import sysl.container.{Map, map}
 // rather than refusing the grammar. Atom's XML grammar nests stray `"end"` and `"name"` strings
 // inside a `captures` object, and VS Code ignores them the same way.
 
-/** One entry of a `captures`, `beginCaptures` or `endCaptures` object: the group it names, as the
+/** One entry of a `captures`, `beginCaptures`, `endCaptures` or `whileCaptures` object: the group it names, as the
  * key was written, the scope it gives that group's text, and the rules that text is tokenized with
  * again, where it has `patterns`.
  */
@@ -26,8 +26,9 @@ struct Capture
     content_name: Option[string]
     patterns: Option[Buf[Pattern]]
 
-/** One rule of a grammar — a `match`, a `begin`/`end` pair, an `include`, or a bare list of
- * `patterns`. A repository entry has the same shape.
+/** One rule of a grammar — a `match`, a `begin`/`end` pair, a `begin`/`while` pair, an `include`, or
+ * a bare list of `patterns`. A repository entry has the same shape. A rule with both an `end` and a
+ * `while` is a `begin`/`while` pair, as in vscode-textmate.
  *
  * `id` is the rule's identity, which a `begin` rule's inner patterns are filed under while the
  * grammar is resolved — the same however many times the rule is reached.
@@ -38,9 +39,11 @@ struct Pattern
     match_rx: Option[string]
     begin: Option[string]
     end: Option[string]
+    while_rx: Option[string]
     captures: Option[Buf[Capture]]
     begin_captures: Option[Buf[Capture]]
     end_captures: Option[Buf[Capture]]
+    while_captures: Option[Buf[Capture]]
     patterns: Option[Buf[Pattern]]
     include: Option[string]
     content_name: Option[string]
@@ -144,7 +147,7 @@ private struct Decoder
 
         val id = self.fresh()
 
-        Ok(Pattern(id, opt_string(o, "name")?, opt_string(o, "match")?, opt_string(o, "begin")?, opt_string(o, "end")?, self.captures(o, "captures")?, self.captures(o, "beginCaptures")?, self.captures(o, "endCaptures")?, self.pattern_list(o, "patterns")?, opt_string(o, "include")?, opt_string(o, "contentName")?, end_last(o)))
+        Ok(Pattern(id, opt_string(o, "name")?, opt_string(o, "match")?, opt_string(o, "begin")?, opt_string(o, "end")?, opt_string(o, "while")?, self.captures(o, "captures")?, self.captures(o, "beginCaptures")?, self.captures(o, "endCaptures")?, self.captures(o, "whileCaptures")?, self.pattern_list(o, "patterns")?, opt_string(o, "include")?, opt_string(o, "contentName")?, end_last(o)))
     end pattern
 
     // The lenient half: an entry that is not a capture object — or is one holding a key of the wrong

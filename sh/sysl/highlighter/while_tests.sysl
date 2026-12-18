@@ -1,0 +1,268 @@
+module sh.sysl.highlighter
+@tests
+
+import sysl.buf.{Buf, buf}
+import sysl.text.{join, split}
+
+// TextMate's `begin`/`while` rules: a pair that lasts while each next line matches its `while`. Every
+// expectation here is what vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1 makes of the same grammar
+// and text, written as `dump` writes it: each line's tokens as `text:scopes` (the grammar's own scope
+// left out, adjacent tokens with the same scopes joined), separated by ` | `.
+
+private grammar(json: string) -> Highlighter = from_json(json).expect("the grammar loads")
+
+private dump(h: Highlighter, text: string) -> string
+    var lines: Buf[string] = buf()
+
+    for line in h.tokens(text).view()
+        var texts: Buf[string] = buf()
+        var scs: Buf[string] = buf()
+
+        for t in line.view()
+            if t.text.len == 0 then continue
+
+            var inner: Buf[string] = buf()
+
+            for i in 1..<t.scopes.len()
+                inner.push(t.scopes[i])
+
+            val sc = join(inner.view(), ",")
+
+            if scs.len() > 0 && scs[scs.len() - 1] == sc
+                texts[texts.len() - 1] = texts[texts.len() - 1] + t.text
+            else
+                texts.push(t.text)
+                scs.push(sc)
+
+        var parts: Buf[string] = buf()
+
+        for i in 0..<texts.len()
+            parts.push(s"${texts[i]}:${scs[i]}")
+
+        lines.push(join(parts.view(), " | "))
+
+    join(lines.view(), "\n")
+end dump
+
+private expect(lines: []const string) -> string = join(lines, "\n")
+
+// A block quote and a list, each holding the other — Markdown's shape.
+private nested() -> string = raw"""
+    { "scopeName": "source.w",
+      "patterns": [ { "include": "#quote" }, { "include": "#list" } ],
+      "repository": {
+        "quote": { "begin": "(^|\\G)(>) ?", "while": "(^|\\G)(>) ?", "name": "markup.quote.w",
+          "captures": { "2": { "name": "punctuation.quote.w" } },
+          "patterns": [ { "include": "#quote" }, { "include": "#list" }, { "match": "\\w+", "name": "word.w" } ] },
+        "list": { "begin": "(^|\\G)(-) ", "while": "(^|\\G)(  )", "name": "markup.list.w",
+          "beginCaptures": { "2": { "name": "punctuation.list.w" } },
+          "patterns": [ { "include": "#quote" }, { "include": "#list" }, { "match": "\\w+", "name": "word.w" } ] }
+      }
+    }
+    """
+
+@test("while: a quote inside a list inside a quote continues line by line, and each closes with what it holds")
+nesting()
+    val want = expect([
+        ">:markup.quote.w,punctuation.quote.w |  :markup.quote.w | -:markup.quote.w,markup.list.w,punctuation.list.w |  :markup.quote.w,markup.list.w | >:markup.quote.w,markup.list.w,markup.quote.w,punctuation.quote.w |  :markup.quote.w,markup.list.w,markup.quote.w | a:markup.quote.w,markup.list.w,markup.quote.w,word.w",
+        ">:markup.quote.w,punctuation.quote.w |  :markup.quote.w |   :markup.quote.w,markup.list.w | >:markup.quote.w,markup.list.w,markup.quote.w,punctuation.quote.w |  :markup.quote.w,markup.list.w,markup.quote.w | b:markup.quote.w,markup.list.w,markup.quote.w,word.w",
+        ">:markup.quote.w,punctuation.quote.w |  :markup.quote.w |   :markup.quote.w,markup.list.w | c:markup.quote.w,markup.list.w,word.w",
+        ">:markup.quote.w,punctuation.quote.w |  :markup.quote.w | d:markup.quote.w,word.w",
+        "e:"])
+
+    assert_eq(dump(grammar(nested()), "> - > a\n>   > b\n>   c\n> d\ne"), want)
+end nesting
+
+@test("while: a begin/end string inside a while block runs across lines, and closes when the block does")
+beside_begin_end()
+    val g = raw"""
+        { "scopeName": "source.w",
+          "patterns": [ { "include": "#block" }, { "include": "#string" } ],
+          "repository": {
+            "block": { "begin": "^\\|", "while": "^\\|", "name": "meta.block.w",
+              "patterns": [ { "include": "#string" }, { "match": "\\w+", "name": "word.w" } ] },
+            "string": { "begin": "\"", "end": "\"", "name": "string.w" }
+          }
+        }
+        """
+
+    val want = expect([
+        "| :meta.block.w | \"abc:meta.block.w,string.w",
+        "|:meta.block.w |  def\":meta.block.w,string.w |  :meta.block.w | x:meta.block.w,word.w",
+        "| :meta.block.w | \"open:meta.block.w,string.w",
+        "plain : | \"s\":string.w"])
+
+    assert_eq(dump(grammar(g), "| \"abc\n| def\" x\n| \"open\nplain \"s\""), want)
+end beside_begin_end
+
+@test("while: a back-reference in the while is the begin match's text, escaped, and whileCaptures name it")
+back_references()
+    val g = raw"""
+        { "scopeName": "source.w",
+          "patterns": [ { "begin": "^([=*]+) ", "while": "^\\1 ", "name": "meta.block.w",
+            "beginCaptures": { "1": { "name": "punctuation.begin.w" } },
+            "whileCaptures": { "0": { "name": "punctuation.while.w" } },
+            "patterns": [ { "match": "\\w+", "name": "word.w" } ] } ]
+        }
+        """
+
+    val want = expect([
+        "**:meta.block.w,punctuation.begin.w |  :meta.block.w | a:meta.block.w,word.w",
+        "** :meta.block.w,punctuation.while.w | b:meta.block.w,word.w",
+        "*=:meta.block.w,punctuation.begin.w |  :meta.block.w | c:meta.block.w,word.w",
+        "*= :meta.block.w,punctuation.while.w | d:meta.block.w,word.w",
+        "=*=:meta.block.w,punctuation.begin.w |  :meta.block.w | e:meta.block.w,word.w"])
+
+    assert_eq(dump(grammar(g), "** a\n** b\n*= c\n*= d\n=*= e"), want)
+end back_references
+
+@test("while: \\G holds where the while match ended, and at a line's start after a begin that took the newline")
+anchor()
+    val g = raw"""
+        { "scopeName": "source.w",
+          "patterns": [
+            { "begin": "^>", "while": "^>", "name": "meta.block.w",
+              "patterns": [ { "match": "\\G\\w+", "name": "keyword.w" }, { "match": "\\w+", "name": "word.w" } ] },
+            { "begin": "^@\\n", "while": "\\G@", "name": "meta.at.w",
+              "patterns": [ { "match": "\\w+", "name": "word.w" } ] }
+          ]
+        }
+        """
+
+    val want = expect([
+        ">:meta.block.w | x:meta.block.w,keyword.w |  :meta.block.w | y:meta.block.w,word.w",
+        ">:meta.block.w | y:meta.block.w,keyword.w |  :meta.block.w | z:meta.block.w,word.w",
+        "> :meta.block.w | w:meta.block.w,word.w",
+        "@:meta.at.w",
+        "@:meta.at.w | a:meta.at.w,word.w",
+        "@:meta.at.w | b:meta.at.w,word.w",
+        "c:"])
+
+    assert_eq(dump(grammar(g), ">x y\n>y z\n> w\n@\n@a\n@b\nc"), want)
+end anchor
+
+private list_and_quote() -> string = raw"""
+    { "scopeName": "source.w",
+      "patterns": [
+        { "begin": "^- ", "while": "(^  )|(^[ \\t]*$)", "name": "markup.list.w",
+          "patterns": [ { "match": "\\w+", "name": "word.w" } ] },
+        { "begin": "^> ", "while": "^> ?", "name": "markup.quote.w",
+          "patterns": [ { "match": "\\w+", "name": "word.w" } ] }
+      ]
+    }
+    """
+
+@test("while: an empty line continues a while that matches it and closes one that does not")
+empty_line()
+    val want = expect([
+        "- :markup.list.w | a:markup.list.w,word.w",
+        "",
+        "  :markup.list.w | b:markup.list.w,word.w",
+        "c:",
+        "> :markup.quote.w | q:markup.quote.w,word.w",
+        "",
+        "r:"])
+
+    assert_eq(dump(grammar(list_and_quote()), "- a\n\n  b\nc\n> q\n\nr"), want)
+end empty_line
+
+@test("while: a block open on the last line stays open in the state after it, and an empty last line closes it")
+last_line()
+    val h = grammar(list_and_quote())
+
+    assert_eq(dump(h, "> a\n> b"), expect(["> :markup.quote.w | a:markup.quote.w,word.w", "> :markup.quote.w | b:markup.quote.w,word.w"]))
+    assert_eq(dump(h, "> a\n"), expect(["> :markup.quote.w | a:markup.quote.w,word.w", ""]))
+
+    val plain = h.tokenize_line("c", h.initial_state()).expect("the line tokenizes").state
+    val open = h.tokenize_line("> a", h.initial_state()).expect("the line tokenizes").state
+    val still = h.tokenize_line("> b", open).expect("the line tokenizes").state
+    val closed = h.tokenize_line("", open).expect("the line tokenizes").state
+
+    assert(still != plain)
+    assert(still == open)
+    assert(closed == plain)
+end last_line
+
+@test("while: a while that never matches lasts only the line its begin is on")
+never_matches()
+    val g = raw"""
+        { "scopeName": "source.w",
+          "patterns": [
+            { "begin": "^> ", "while": "(?!)", "name": "markup.quote.w",
+              "patterns": [ { "match": "\\w+", "name": "word.w" } ] }
+          ]
+        }
+        """
+
+    val want = expect(["> :markup.quote.w | a:markup.quote.w,word.w", "> :markup.quote.w | b:markup.quote.w,word.w", "c:"])
+
+    assert_eq(dump(grammar(g), "> a\n> b\nc"), want)
+end never_matches
+
+@test("while: a while that does not compile is reported and matches nothing")
+while_does_not_compile()
+    val g = raw"""
+        { "scopeName": "source.w",
+          "patterns": [
+            { "begin": "^> ", "while": "(", "name": "markup.quote.w",
+              "patterns": [ { "match": "\\w+", "name": "word.w" } ] }
+          ]
+        }
+        """
+
+    val h = grammar(g)
+
+    assert_eq(dump(h, "> a\nb"), expect(["> :markup.quote.w | a:markup.quote.w,word.w", "b:"]))
+    assert_eq(h.load_warnings().len(), 1)
+end while_does_not_compile
+
+@test("while: whileCaptures with patterns are tokenized again; a while beside an end wins, and the end is never tried")
+while_captures_and_end()
+    val g = raw"""
+        { "scopeName": "source.w",
+          "patterns": [
+            { "begin": "^(#+) ", "end": "b", "while": "^(#+)( ?)", "name": "meta.block.w",
+              "contentName": "meta.content.w",
+              "whileCaptures": { "1": { "name": "punctuation.while.w", "patterns": [ { "match": "##", "name": "keyword.pair.w" } ] } },
+              "patterns": [ { "match": "\\w+", "name": "word.w" } ] }
+          ]
+        }
+        """
+
+    val want = expect([
+        "# :meta.block.w | a:meta.block.w,meta.content.w,word.w",
+        "##:meta.block.w,meta.content.w,punctuation.while.w,keyword.pair.w | #:meta.block.w,meta.content.w,punctuation.while.w |  :meta.block.w,meta.content.w | b:meta.block.w,meta.content.w,word.w",
+        "c:",
+        "never:"])
+
+    assert_eq(dump(grammar(g), "# a\n### b\nc\nnever"), want)
+end while_captures_and_end
+
+@test("while: a while rule fed a line at a time tokenizes exactly as the whole text does")
+line_at_a_time()
+    val h = grammar(nested())
+    val text = "> - > a\n>   > b\n>   c\n> d\ne"
+    var state = h.initial_state()
+    var got: Buf[string] = buf()
+
+    for line in split(text, "\n")
+        val r = h.tokenize_line(line, state).expect("the line tokenizes")
+
+        got.push(show(r.tokens))
+        state = r.state
+
+    var whole: Buf[string] = buf()
+
+    for line in h.tokens(text).view()
+        whole.push(show(line))
+
+    assert_eq(join(got.view(), "\n"), join(whole.view(), "\n"))
+end line_at_a_time
+
+private show(ts: Buf[Token]) -> string
+    var parts: Buf[string] = buf()
+
+    for t in ts.view()
+        parts.push(s"${t.text}=${join(t.scopes.view(), ",")}")
+
+    join(parts.view(), "/")

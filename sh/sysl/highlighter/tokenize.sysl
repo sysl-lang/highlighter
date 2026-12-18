@@ -20,7 +20,13 @@ import sysl.text.{Search, StrBuilder, split, str_builder, to_lower, to_upper}
 //
 // **`\G` holds where the last `begin` match ended**, goes back to what it was when that pair closes,
 // and holds nowhere at the start of a line — unless the open pair's `begin` match ran to the end of
-// the line before, when it holds at the new line's start.
+// the line before, when it holds at the new line's start — or a `while` matched there, when it holds
+// where that match ended.
+//
+// **A `begin`/`while` pair lasts while each next line matches its `while`**: before anything else on a
+// line, the open `while` pairs are tried outermost first, each continuing from where the one outside
+// it stopped, and the first that fails closes with everything opened inside it. Within a line nothing
+// closes the pair.
 //
 // **Every offset is a byte offset into the UTF-8 line**, which is what Oniguruma answers in.
 
@@ -31,11 +37,15 @@ struct Token
     text: string
     scopes: Buf[string]
 
-// One open `begin`/`end` pair, the grammar itself at the bottom of the stack, or a capture whose
-// text is being tokenized again.
+// One open `begin`/`end` or `begin`/`while` pair, the grammar itself at the bottom of the stack, or a
+// capture whose text is being tokenized again.
 private struct Frame
     // The rules in force inside, and the pair's identity.
     key: string
+
+    // A `begin`/`while` pair: `end`, `end_source` and `end_captures` hold its `while`, which is tried
+    // only at a line's start, and nothing inside a line closes it.
+    is_while: bool
 
     // The `end`, and the source it was compiled from, with any `\N` already resolved — which is what
     // tells two states apart where one rule's `end` was made from two different `begin` matches.
@@ -150,7 +160,7 @@ private[highlighter] struct Tokenizer
         var root: Buf[string] = buf()
 
         root.push(self.scope_name)
-        stack.push(Frame("$top", None, "", None, false, root, root, no_pos(), no_pos(), false))
+        stack.push(Frame("$top", false, None, "", None, false, root, root, no_pos(), no_pos(), false))
         stack
 
     // One line's tokens, `text` holding no newline, under `stack`, which is left as the line leaves
@@ -158,17 +168,15 @@ private[highlighter] struct Tokenizer
     // (backed off to a character's start); the rest of the line is one token under the grammar's
     // scope alone, and the pairs open where matching stopped stay open.
     private line(self, text: string, stack: Buf[Frame], first: bool, limit: usize) -> Buf[Token]
-        val anchor = if stack[stack.len() - 1].eol then 0 else no_pos()
         var p = Producer(buf(), 0)
         val cut = text.len > limit
+        val at = if cut then char_start(text, limit) else text.len
+        val matched = if cut then text[0..<at] else text + "\n"
+        val from = self.whiles(matched, stack, first, &p)
 
-        if cut
-            val at = char_start(text, limit)
+        self.run(matched, stack, from.0, from.1, from.2, &p)
 
-            self.run(text[0..<at], stack, 0, anchor, first, &p)
-            p.tokens.push(Token(text[at..], stack[0].scopes))
-        else
-            self.run(text + "\n", stack, 0, anchor, first, &p)
+        if cut then p.tokens.push(Token(text[at..], stack[0].scopes))
 
         // What a pair remembers of the line it was entered on means nothing on the next one; nor does
         // a `begin` that ran to the end of a line that was cut short.
@@ -182,6 +190,49 @@ private[highlighter] struct Tokenizer
 
         if cut then p.tokens else clip(p.tokens, text.len)
     end line
+
+    // The open `begin`/`while` pairs tried at the start of `line`, vscode-textmate's
+    // `_checkWhileConditions`. Outermost first, each searches its `while` from where the line stands,
+    // with `\G` holding there only where the last `while` matched ended (or, before any, where the
+    // innermost pair's `begin` ran to the end of the line before). One that matches gives the text
+    // its `whileCaptures` over the pair's content scopes and moves the line on past it; the first
+    // that does not closes, with every pair opened inside it, and none inside it is tried. Answers
+    // where the line goes on from, where `\G` holds there, and whether `\A` still may.
+    private whiles(self, line: string, stack: Buf[Frame], first: bool, out: *Producer) -> (usize, usize, bool)
+        var pos: usize = 0
+        var anchor = if stack[stack.len() - 1].eol then 0 else no_pos()
+        var at_start = first
+        var i: usize = 1
+
+        while i < stack.len()
+            val f = stack[i]
+
+            if f.is_while
+                // A `while` that did not compile matches nothing.
+                val found = f.end match
+                    Some(re) -> search(re, line, pos, anchor)
+                    None -> None
+
+                found match
+                    Some(wm) ->
+                        out.produce(line, f.content, wm.start())
+                        self.captures(line, f.content, f.end_captures, wm, bottom(stack, i + 1), at_start, out)
+                        out.produce(line, f.content, wm.end())
+                        anchor = wm.end()
+
+                        if wm.end() > pos
+                            pos = wm.end()
+                            at_start = false
+                    None ->
+                        while stack.len() > i
+                            stack.pop()
+
+                        return (pos, anchor, at_start)
+
+            i += 1
+
+        (pos, anchor, at_start)
+    end whiles
 
     // Tokens from `pos` to the end of `line`, under `stack`, which is left as the line leaves it.
     // `at_start` says the document's first line is being matched and nothing on it has been yet.
@@ -247,7 +298,7 @@ private[highlighter] struct Tokenizer
                         val content = with_names(scopes, named(rule.content_name, m), None)
                         val again = !advanced && reopens(stack, key, pos)
 
-                        stack.push(Frame(key, end, end_source, rule.end_captures, rule.end_last, scopes, content, pos, anchor, m.end() == line.len))
+                        stack.push(Frame(key, rule.is_while, end, end_source, rule.end_captures, rule.end_last, scopes, content, pos, anchor, m.end() == line.len))
                         anchor = m.end()
 
                         // The same pair opened again where it already was, matching nothing: it
@@ -276,8 +327,9 @@ private[highlighter] struct Tokenizer
     // What happens next at `pos`: the open pair's `end` (`None`) or the rule that matched, and the
     // match.
     private next(self, frame: Frame, line: string, pos: usize, anchor: usize, first: bool) -> Option[(Option[Rule], Match)]
+        // A `while` is no `end`: it is tried at a line's start, by `whiles`.
         val em = frame.end match
-            Some(er) -> search(er, line, pos, anchor)
+            Some(er) -> if frame.is_while then None else search(er, line, pos, anchor)
             None -> None
 
         val best = next_rule(self.scan_for(frame.key, first), line, pos, anchor)
@@ -342,7 +394,7 @@ private[highlighter] struct Tokenizer
                     for f in stack.view()
                         inner.push(f)
 
-                    inner.push(Frame(capture_key(c), None, "", None, false, scopes, content, gs, no_pos(), false))
+                    inner.push(Frame(capture_key(c), false, None, "", None, false, scopes, content, gs, no_pos(), false))
                     self.run(line[0..<ge], inner, gs, no_pos(), first && gs == 0, out)
                 None ->
                     named(c.name, m) match
@@ -490,7 +542,16 @@ private char_start(s: string, n: usize) -> usize
 // Two open pairs that go on alike from a line's start: the same rules inside, the same `end`, the
 // same scopes, and the same `\G` at the next line's start. Where each was entered is forgotten by then.
 private same_frame(a: Frame, b: Frame) -> bool
-    a.key == b.key && a.end_source == b.end_source && a.end_last == b.end_last && a.eol == b.eol && same_scopes(a.scopes, b.scopes) && same_scopes(a.content, b.content)
+    a.key == b.key && a.is_while == b.is_while && a.end_source == b.end_source && a.end_last == b.end_last && a.eol == b.eol && same_scopes(a.scopes, b.scopes) && same_scopes(a.content, b.content)
+
+// The bottom `n` frames of `stack`, as a stack of their own.
+private bottom(stack: Buf[Frame], n: usize) -> Buf[Frame]
+    var out: Buf[Frame] = buf()
+
+    for i in 0..<n
+        out.push(stack[i])
+
+    out
 
 // Every rule of `rules` but the `$self` markers.
 private push_live(out: Buf[Rule], rules: Buf[Rule])

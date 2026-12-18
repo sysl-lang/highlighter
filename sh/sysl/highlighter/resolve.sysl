@@ -18,14 +18,19 @@ import sysl.text.Search
 // previous pass reached for that key, the lists only ever grow, and the passes stop when no key's
 // list changed length, or after six. Real grammars settle in two or three.
 
-/** One resolved rule: a `match`, or the `begin` half of a `begin`/`end` pair carrying what the pair
- * needs once it has started.
+/** One resolved rule: a `match`, or the `begin` half of a `begin`/`end` or `begin`/`while` pair
+ * carrying what the pair needs once it has started.
  */
 private[highlighter] struct Rule
     name: Option[string]
     source: string
     regex: Option[&Regex]
     is_begin: bool
+
+    // A `begin`/`while` pair: the `end_*` fields below hold its `while` pattern and `whileCaptures`,
+    // which are tried at the start of each line after the one the pair began on, never inside one.
+    is_while: bool
+
     end_source: Option[string]
     end_regex: Option[&Regex]
 
@@ -43,7 +48,7 @@ end Rule
 
 // The `$self` marker: never matched, and replaced by the top-level rules wherever a `begin` rule's
 // inner patterns are taken.
-private self_marker() -> Rule = Rule(None, "", None, false, None, None, false, None, None, None, None, true, false)
+private self_marker() -> Rule = Rule(None, "", None, false, false, None, None, false, None, None, None, None, true, false)
 
 // The key a capture's own `patterns` are filed under.
 private[highlighter] capture_key(c: Capture) -> string = s"\u{0}capture_${c.id}"
@@ -183,7 +188,7 @@ private struct Resolver
                 self.regex(src) match
                     Some(re) ->
                         self.capture_lists(p.captures)
-                        out.push(Rule(p.name, src, Some(re), false, None, None, false, None, p.captures, None, None, false, false))
+                        out.push(Rule(p.name, src, Some(re), false, false, None, None, false, None, p.captures, None, None, false, false))
                     None -> ()
 
                 return out
@@ -228,22 +233,27 @@ private struct Resolver
 
         if p.patterns.is_some() then self.cached(inner, p.patterns.unwrap())
 
+        // A `while` makes the pair a `begin`/`while` pair, whatever `end` it also has.
+        val is_while = p.while_rx.is_some()
+        val closer = if is_while then p.while_rx else p.end
         var end_regex: Option[&Regex] = None
         var refers = false
 
-        p.end match
+        closer match
             Some(e) ->
                 if has_back_references(e) then refers = true else end_regex = self.regex(e)
             None -> ()
 
-        // `captures` stands for whichever of `beginCaptures` and `endCaptures` is absent.
+        // `captures` stands for whichever of `beginCaptures` and `endCaptures` (or `whileCaptures`)
+        // is absent.
         val begin_caps = if p.begin_captures.is_some() then p.begin_captures else p.captures
-        val end_caps = if p.end_captures.is_some() then p.end_captures else p.captures
+        val own = if is_while then p.while_captures else p.end_captures
+        val end_caps = if own.is_some() then own else p.captures
 
         self.capture_lists(begin_caps)
         self.capture_lists(end_caps)
 
-        Rule(p.name, src, Some(re), true, p.end, end_regex, refers, end_caps, begin_caps, Some(inner), p.content_name, false, p.end_last)
+        Rule(p.name, src, Some(re), true, is_while, closer, end_regex, refers, end_caps, begin_caps, Some(inner), p.content_name, false, p.end_last)
     end begin_rule
 
     // The rules of every capture that has `patterns`, filed under the capture's own key.
