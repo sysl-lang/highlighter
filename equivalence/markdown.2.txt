@@ -1,0 +1,74 @@
+---
+title: Fences
+tags: [a, b]
+---
+
+A fence for each language carried:
+
+```sysl
+main()
+    val n = 42 // the answer
+    println(s"n is ${n}")
+```
+
+```avin
+def main(): Unit =
+  val s = "hello"
+  println(s)
+```
+
+```lavin
+Some prose.
+```
+
+```bash
+for f in *.txt; do echo "$f"; done
+```
+
+```sh
+export X=1
+```
+
+```json
+{ "a": [1, true, null] }
+```
+
+```jsonc
+{ "a": 1 } // note
+```
+
+~~~yaml
+key: value
+list:
+  - 1
+~~~
+
+```hocon
+a.b = "c"
+include "x.conf"
+```
+
+```conf
+port = 8080
+```
+
+````text
+```
+not closed by three
+````
+
+```
+no language
+```
+
+- a list item holding a fence:
+
+  ```json
+  { "nested": true }
+  ```
+
+> a quote holding one:
+>
+> ```yaml
+> k: v
+> ```

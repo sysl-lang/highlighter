@@ -31,6 +31,15 @@ function category(scope) {
     if (scope.includes('function')) return 'function';
   }
   if (head === 'punctuation') return 'punctuation';
+  if (scope.startsWith('fenced_code.block.language')) return 'type';
+  if (head === 'markup') {
+    if (scope.startsWith('markup.heading')) return 'function';
+    if (scope.startsWith('markup.bold') || scope.startsWith('markup.italic') || scope.startsWith('markup.strikethrough')) return 'type';
+    if (scope.startsWith('markup.inline.raw') || scope.startsWith('markup.raw')) return 'string';
+    if (scope.startsWith('markup.underline.link')) return 'variable';
+    if (scope.startsWith('markup.quote')) return 'comment';
+  }
+  if (scope.startsWith('meta.separator')) return 'punctuation';
   return '';
 }
 
@@ -72,6 +81,7 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
     const code = fs.readFileSync(path.join(corpus, f), 'utf8');
     let state = vsctm.INITIAL;
     const out = [];
+    const scopes = [];
     for (const line of code.split('\n')) {
       const r = grammar.tokenizeLine(line, state);
       state = r.ruleStack;
@@ -87,8 +97,13 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
         const c = tokenCategory(t.scopes);
         return c ? `<span class="hl-${c}">${esc(t.text)}</span>` : esc(t.text);
       }).join(''));
+      scopes.push(merged.filter(t => t.text).map(t => t.text + ':' + t.scopes.slice(1).join(',')).join(' | '));
     }
     fs.writeFileSync(path.join(outDir, f.replace(/\.txt$/, '.vscode.html')), out.join('\n'));
+    // Markdown's blocks are nested `while` rules, most of which carry no category, so its pages are
+    // also written scope for scope: each token as `text:scopes` (the grammar's own scope left out,
+    // adjacent tokens with the same scopes joined), separated by ` | `.
+    if (lang === 'markdown') fs.writeFileSync(path.join(outDir, f.replace(/\.txt$/, '.vscode.scopes')), scopes.join('\n'));
     console.log(f, 'ok');
   }
 })();

@@ -6,7 +6,7 @@ import sysl.fs.{entries, read_bytes}
 import sysl.text.{Search, from_utf8, join, split}
 
 // The corpus in `equivalence/` — a page of each of the thirteen languages and the Scala suite's own
-// inputs — highlighted here and by Visual Studio Code: `<name>.vscode.html` is what VS Code's
+// inputs, and two Markdown pages that exercise its `while` blocks and every embedded fence — highlighted here and by Visual Studio Code: `<name>.vscode.html` is what VS Code's
 // tokenizer (vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1) makes of `<name>.txt` with the same
 // grammar, rendered as `Classes("hl-")` renders. `tools/vscode-oracle.js` writes them.
 //
@@ -48,11 +48,11 @@ private corpus() -> Buf[string]
     out
 end corpus
 
-@test("the corpus holds 24 files, each with VS Code's rendering beside it")
+@test("the corpus holds 26 files, each with VS Code's rendering beside it")
 corpus_complete()
     val names = corpus()
 
-    assert_eq(names.len(), 24)
+    assert_eq(names.len(), 26)
 
     for n in names.view()
         assert(read_bytes(s"${corpus_dir()}/${n}.vscode.html").is_ok(), n)
@@ -70,6 +70,64 @@ corpus_agrees()
 
     assert(bad.len() == 0, join(bad.view(), "; "))
 end corpus_agrees
+
+// Each line's tokens as `tools/vscode-oracle.js` writes a `.vscode.scopes` file: `text:scopes`, the
+// grammar's own scope left out and adjacent tokens with the same scopes joined, separated by ` | `.
+private scope_lines(h: Highlighter, text: string) -> Buf[string]
+    var out: Buf[string] = buf()
+
+    for line in h.tokens(text).view()
+        var texts: Buf[string] = buf()
+        var scs: Buf[string] = buf()
+
+        for t in line.view()
+            if t.text.len == 0 then continue
+
+            var inner: Buf[string] = buf()
+
+            for i in 1..<t.scopes.len()
+                inner.push(t.scopes[i])
+
+            val sc = join(inner.view(), ",")
+
+            if scs.len() > 0 && scs[scs.len() - 1] == sc
+                texts[texts.len() - 1] = texts[texts.len() - 1] + t.text
+            else
+                texts.push(t.text)
+                scs.push(sc)
+
+        var parts: Buf[string] = buf()
+
+        for i in 0..<texts.len()
+            parts.push(s"${texts[i]}:${scs[i]}")
+
+        out.push(join(parts.view(), " | "))
+
+    out
+end scope_lines
+
+@test("every Markdown corpus page tokenizes scope for scope as VS Code tokenizes it")
+corpus_markdown_scopes()
+    val h = load("markdown")
+    var bad: Buf[string] = buf()
+    var pages = 0
+
+    for n in corpus().view()
+        if !n.starts_with("markdown.") then continue
+
+        val ours = scope_lines(h, read_text(s"${corpus_dir()}/${n}.txt"))
+        val theirs = split(read_text(s"${corpus_dir()}/${n}.vscode.scopes"), "\n")
+
+        assert_eq(ours.len(), theirs.len)
+
+        for i in 0..<ours.len()
+            if ours[i] != theirs[i] then bad.push(s"${n}:${i + 1}: ${ours[i]} vs ${theirs[i]}")
+
+        pages += 1
+
+    assert_eq(pages, 2)
+    assert(bad.len() == 0, join(bad.view(), "\n"))
+end corpus_markdown_scopes
 
 @test("html.1 differs from VS Code only in the embedded style and script bodies, which are plain")
 corpus_html_embedded()

@@ -6,7 +6,7 @@ the tokens themselves, for a renderer of your own.
 
 ```hocon
 dependencies {
-  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.2.5" }
+  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.3.0" }
 }
 ```
 
@@ -146,9 +146,19 @@ itself against VS Code's rendering (see *The corpus*):
 
 - **a line is matched with its newline**, since grammars close rules on `\n` — YAML's comments, a
   Python string's `(\2)|(\n)`, bash's `(?=;|&|\n)` — and the newline is cut off the tokens;
-- **an `end` naming its `begin`'s groups** (`\1`) is compiled per match with that text, escaped;
+- **`begin`/`while` rules** — Markdown's block quotes, lists, paragraphs and indented code — last
+  while each next line matches the `while`: at a line's start the open ones are tried outermost first,
+  each from where the one outside it stopped, and the first that fails closes with everything opened
+  inside it. `whileCaptures` (or `captures`) scope the text a `while` matched, a capture's `patterns`
+  included; a `while` beside an `end` wins, as in VS Code, and nothing within a line closes the pair;
+- **an `end` or `while` naming its `begin`'s groups** (`\1`) is compiled per match with that text,
+  escaped;
 - **`\G` holds where the last `begin` match ended**, and at no line's start unless that `begin` ran
-  to the end of its line; **`\A`** holds on the document's first line only;
+  to the end of its line or a `while` matched there, when it holds where that match ended; **`\A`**
+  holds on the document's first line only;
+- **a rule whose every pattern is missing is dropped** — a pair or a list of `patterns` whose
+  includes all name another grammar, a `#name` the repository lacks, or a rule dropped the same way —
+  so its `begin` never matches;
 - **a name may hold several scopes**, separated by spaces (`string.json support.type.property-name.json`),
   and `$1` or `${1:/downcase}` in a name is the group's text;
 - **captures** apply to the `end` as well where a rule has only `captures`, layer over group 0's scope,
@@ -169,18 +179,23 @@ gives; here `\w+` takes `naïve` whole, and `\bif\b` finds no keyword inside `s�
 - **one grammar including another** (`source.css`, `source.js`) is not followed — HTML's `<style>` and
   `<script>` bodies are plain. The Scala highlighter did not follow them either; doing it means a
   registry of grammars, which is a design of its own.
-- **`while` rules** (Markdown's block quotes and lists use them) and **injections** are not read.
-- **`\A` in an `end` pattern** is not rewritten after the first line; no grammar here writes one.
+- **injections** (`injections`, `injectionSelector`) are not read; no grammar here has one.
+- **`\A` in an `end` or `while` pattern** is not rewritten after the first line; no grammar here
+  writes one.
 
 ## The corpus, and how it is checked
 
 `equivalence/` holds a page of each of the thirteen test languages and the Scala suite's own inputs,
-24 files, with `<name>.vscode.html` beside each: what VS Code's tokenizer — vscode-textmate 9.3.2 on
-vscode-oniguruma 2.0.1 — makes of it with the same grammar, rendered as `Classes("hl-")` renders.
-`tools/vscode-oracle.js` writes them; how to run it is at its top.
+and two Markdown pages — nested quotes and lists, paragraph continuation, indented code, HTML blocks,
+front matter, and a fence for every embedded language — 26 files, with `<name>.vscode.html` beside
+each: what VS Code's tokenizer — vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1 — makes of it with the
+same grammar, rendered as `Classes("hl-")` renders. Markdown's blocks mostly carry no colour, so its
+pages also have `<name>.vscode.scopes`, every token's full scope list. `tools/vscode-oracle.js` writes
+them; how to run it is at its top.
 
-**474 of the 476 lines agree byte for byte**, and the two that do not are HTML's embedded style and
-script. The Scala highlighter agrees on 230.
+**609 of the 611 lines agree byte for byte**, and the two that do not are HTML's embedded style and
+script; the Markdown pages agree scope for scope as well. The Scala highlighter agrees on 230 of the
+first 476.
 
 **The port was first made faithful and measured against the Scala highlighter itself**: over the same
 24 files it reproduced the Scala output byte for byte, all 24, once `end` back-references were left
@@ -188,7 +203,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 
 ## The tests
 
-291, all against something outside the code under test:
+305, all against something outside the code under test:
 
 | file | | |
 |---|---|---|
@@ -196,10 +211,11 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 | `grammar_tests.sysl` | 111 | the Scala `RealWorldGrammarTests`, test for test, over the vendored grammars |
 | `vscode_tests.sysl` | 21 | each VS Code rule above, every exact expectation confirmed against vscode-textmate |
 | `port_tests.sysl` | 27 | `\b`/`\w` (`síif`, `realíssimo`, `naïve`), back-references, character boundaries, the error paths, the renderer, `Languages` and the Markdown composition |
-| `equivalence_tests.sysl` | 3 | the corpus against VS Code |
+| `equivalence_tests.sysl` | 4 | the corpus against VS Code, and the Markdown pages scope for scope |
+| `while_tests.sysl` | 11 | `begin`/`while` rules against vscode-textmate: a quote in a list in a quote, a `begin`/`end` pair inside one, back-references, `\G`, an empty line, the last line, a `while` that never matches or does not compile, `whileCaptures` with `patterns`, line-at-a-time; and the dropping of a rule whose every pattern is missing |
 | `lines_tests.sysl` | 19 | `tokenize_line` against `tokens` over the whole corpus, state equality (an unchanged end, a comment opened and closed, a heredoc's `end` made from its `begin`), comments and strings spanning lines, `\A`, the byte limit (1 MB, a split character, zero, pairs and `\G` across a cut line), and what is refused |
-| `bundled_tests.sysl` | 5 | the carried grammars against the files in `grammars/`, byte for byte; names, extensions, case and absences |
-| `markdown_hocon_tests.sysl` | 25 | the Markdown and HOCON grammars: every construct's scopes, a fence for each embedded language and its aliases, the closing rules of longer and tilde fences, this repository's own `README.md` and `sysl.hocon`, and the categories |
+| `bundled_tests.sysl` | 10 | the carried grammars against the files in `grammars/`, byte for byte; names, extensions, case and absences |
+| `markdown_hocon_tests.sysl` | 27 | the Markdown and HOCON grammars: every construct's scopes, a fence for each embedded language and its aliases, the closing rules of longer and tilde fences, indented code and paragraph continuation, HTML blocks and front matter, this repository's own `README.md` and `sysl.hocon`, and the categories |
 | `readme_tests.sysl` | 4 | this README's examples, as written here, and what they print |
 | `sysl_grammar_tests.sysl` | 27 | sysl's own grammar against the sysl reference's lexical rules: nested comments, doc tags, text blocks, holes, escapes, number suffixes, `:=`, the contextual words |
 
@@ -223,14 +239,14 @@ machine's prebuilt library, so the run says nothing about its C.
 them from VS Code's built-in extensions (XML from Atom's), and sysl's own. **A program can take them
 from the package**: `grammar_for_language(name)` and `grammar_for_extension(ext)` answer a grammar's
 text, embedded while compiling (`embed`), so nothing has to sit beside the executable. Only a program
-that calls one of them carries the grammars — about 1.1 MB for all of them; one that brings its own
+that calls one of them carries the grammars — about 1.2 MB for all of them; one that brings its own
 pays nothing.
 
 | grammar | names | extensions | SHA-256 |
 |---|---|---|---|
 | `avin.tmLanguage.json` | `avin` | `avin` | `180db6d021b1758b09a2d42101c1a3338594677b0530e744b5d0753d670853a8` |
 | `lavin.tmLanguage.json` | `lavin` | `lavin` | `ce24047a96ea4998805110a4479f96cf96cd038f19ccca1312a5e630ff269811` |
-| `markdown.tmLanguage.json` | `markdown`, `md` | `md`, `markdown` | `50cca19c5181a689318ca3d718a91b1d876745f84bfe194bc7cc4d8e50c07331` |
+| `markdown.tmLanguage.json` | `markdown`, `md` | `md`, `markdown` | `9a2590a15eaa3674b499fcea38d183d2e466962fc2887b464b6e5704e6a6ce33` |
 | `hocon.tmLanguage.json` | `hocon` | `hocon`, `conf` | `f6ad336f679e014950b1cea4d94bd32c27fe360a9fe48782af8fe0eb9cce3e81` |
 | `bash.tmLanguage.json` | `bash`, `shell`, `sh`, `zsh` | `sh`, `bash`, `zsh`, `ksh` | `838a597b9bbc29bcfc89ca0190118550ae57517ec3e4b4baa1f8500edcf601d1` |
 | `css.tmLanguage.json` | `css` | `css` | `9678e7410bd051eafc1ad51d3c8562885a17e7d61602d76cc5030d06520724cd` |
@@ -269,21 +285,40 @@ avin grammars change; the scopes are unchanged.
 (dotted, quoted, ahead of `=`, `:`, `+=` or `{`), `"` and `"""` strings, numbers with their units,
 `true`/`false`/`null`, `//` and `#` comments, `${a.b}` and `${?a}` substitutions, and `include`.
 
-`markdown.tmLanguage.json` is **generated**: `node tools/make-markdown.js grammars`. VS Code's own
-Markdown grammar (`markdown-basics`, MIT) is not carried, because every paragraph, list and block quote
-in it is a `while` rule, which this engine does not read. The rules here are Literate Avin's prose rules,
-which are written to begin and end, with a fence rule for each language below. **A fenced block naming
-`avin`, `sysl`, `lavin`, `bash` (`sh`, `shell`, `zsh`), `json` (`jsonc`), `yaml` (`yml`) or `hocon`
-(`conf`) is coloured as that language**, and any other fence is set as written. An `include` here
-resolves only within the grammar given to `from_json`, so the tool merges each language's rules into the
-Markdown grammar's repository under a `<language>-` prefix, as `make-lavin.js` does; scopes are
-unchanged. Re-run it when any of those grammars change. Not recognised: indented code blocks, HTML
-blocks, and a paragraph's line continuation.
+`markdown.tmLanguage.json` is **VS Code's own Markdown grammar, generated with the fenced languages
+merged in**: `node tools/make-markdown.js grammars`. The source is carried unchanged as
+`tools/vscode-markdown.tmLanguage.json` — `extensions/markdown-basics/syntaxes/markdown.tmLanguage.json`
+from [microsoft/vscode at `6d8ab973`](https://github.com/microsoft/vscode/blob/6d8ab9737d58fc5eaf07e2ae6553b38183a5de47/extensions/markdown-basics/syntaxes/markdown.tmLanguage.json)
+(SHA-256 `ff4c245072aa0628b298481de17a1c8026b1587410bbb8ab74f3c29cc0f19b9e`), itself converted from
+[microsoft/vscode-markdown-tm-grammar](https://github.com/microsoft/vscode-markdown-tm-grammar) at
+`0812fc4b`, **MIT, Copyright (c) Microsoft 2018** (`tools/vscode-markdown.LICENSE.txt`). It was chosen
+over writing `while` rules into 0.2.5's own grammar because it is the grammar every Markdown editor's
+colours are written against, its blocks are already CommonMark's shape (block quotes, lists,
+paragraphs and indented code are `while` rules; HTML blocks, front matter and setext headings are
+there), and it can be checked against VS Code scope for scope — the corpus does — where a grammar of
+our own would have no reference.
+
+**A fenced block naming `avin`, `sysl`, `lavin`, `bash` (`sh`, `shell`, `zsh`), `json` (`jsonc`), `yaml`
+(`yml`) or `hocon` (`conf`) is coloured as that language**, and so is YAML front matter. An `include`
+here resolves only within the grammar given to `from_json`, so the tool merges each language's rules
+into the Markdown grammar's repository under a `<language>-` prefix, as `make-lavin.js` does, points
+VS Code's includes of those grammars' scopes at them, and adds fence rules for Avin, sysl, Literate Avin
+and HOCON in VS Code's shape, ahead of its own (so `conf` is HOCON, not INI). A fence for any other
+language includes a grammar not carried here, so that rule is dropped and the fence is VS Code's fence
+of no known language; its body, and that of a fence naming none, is `markup.raw.block.markdown`, as an
+indented block's is — the one scope added to VS Code's. Re-run the tool when any of these grammars
+change.
+
+As in VS Code with no HTML grammar beside it, **an HTML block other than a comment is a paragraph**: its
+rules include only the HTML grammar. An embedded scope is VS Code's name for it —
+`meta.embedded.block.shellscript` for the shell, `meta.embedded.block.jsonc` for `jsonc`. A shell fence
+indented under a list item is not coloured, in VS Code either; a JSON or YAML one is.
 
 The scopes need no new category. `category` reads `markup.heading` as `function`, bold, italic and
 strikethrough as `type`, inline code and raw blocks as `string`, link targets as `variable`, quotes as
 `comment`, a rule as `punctuation` and a fence's language label as `type`; list markers are
-`punctuation`. HOCON's keys are `function`, its substitutions and constants `variable`.
+`punctuation`. Lists, paragraphs, tables and a fence's own frame carry no colour. HOCON's keys are
+`function`, its substitutions and constants `variable`.
 
 ## Licence
 

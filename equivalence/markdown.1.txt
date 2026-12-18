@@ -1,0 +1,59 @@
+# The highlighter
+
+A paragraph with **bold**, *italic*, ~~struck~~ and `code` text,
+continued on a second line that has no marker of its own,
+    and an indented third line that still continues it.
+
+Setext heading
+==============
+
+Another one
+-----------
+
+> A block quote with a [link](https://example.com "title").
+> - a list inside the quote
+>   continued under the item
+>   > and a quote inside that list
+>   > two lines long
+>   back in the list
+> back in the quote
+outside again, a paragraph
+
+- one
+- two
+  - nested
+    with a continuation
+
+  after an empty line, still the item
+3. numbered
+4. and another
+
+    an indented code block
+    with two lines
+
+<div class="note">
+  <p>An HTML block.</p>
+</div>
+
+<!-- a comment -->
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+***
+
+![an image](pic.png) and <https://example.com> and [a ref][r].
+
+[r]: https://example.com/ref "Ref"
+
+Escapes: \*not emphasis\* and &amp; an entity.
+
+	a code block indented by a tab
+
+<!-- a comment
+over two lines -->
+
+<pre>
+  preformatted
+</pre>

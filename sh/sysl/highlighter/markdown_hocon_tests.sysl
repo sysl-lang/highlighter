@@ -278,16 +278,17 @@ markdown_headings()
     // No space after the hashes: a paragraph.
     assert(!holds(tok(ls, "#not a heading"), "markup.heading.markdown"))
 
-@test("markdown: setext underlines, and a rule")
+@test("markdown: setext underlines under a paragraph, and a rule after an empty line")
 markdown_setext_and_rule()
     val h = hl("md")
-    val (ls, _) = lines_of(h, "Title\n=====\nSub\n--\n---\n***\n___")
+    val (ls, _) = lines_of(h, "Title\n=====\nSub\n---\n\n***\n___\n- - -")
 
     expect(h, ls, "=====", "markup.heading.setext.1.markdown", "function")
-    expect(h, ls, "--", "markup.heading.setext.2.markdown", "function")
-    expect(h, ls, "---", "meta.separator.markdown", "punctuation")
+    expect(h, ls, "---", "markup.heading.setext.2.markdown", "function")
+    assert(holds(tok(ls, "Title"), "meta.paragraph.markdown"))
     expect(h, ls, "***", "meta.separator.markdown", "punctuation")
     expect(h, ls, "___", "meta.separator.markdown", "punctuation")
+    expect(h, ls, "- - -", "meta.separator.markdown", "punctuation")
 
 @test("markdown: strong, emphasis, strikethrough, with either marker")
 markdown_emphasis()
@@ -324,7 +325,8 @@ markdown_links()
 
     expect(h, ls, "t", "string.other.link.title.markdown", "string")
     expect(h, ls, "http://u", "markup.underline.link.markdown", "variable")
-    expect(h, ls, "\"ttl\"", "string.other.link.description.title.markdown", "string")
+    expect(h, ls, "ttl", "string.other.link.description.title.markdown", "string")
+    assert(holds(tok(ls, "\""), "punctuation.definition.string.begin.markdown"))
     expect(h, ls, "alt", "string.other.link.description.markdown", "string")
     expect(h, ls, "img.png", "markup.underline.link.image.markdown", "variable")
     expect(h, ls, "r", "string.other.link.title.markdown", "string")
@@ -337,7 +339,8 @@ markdown_quote()
     val h = hl("md")
     val (ls, _) = lines_of(h, "> one\n> **two**\n>three\nout")
 
-    expect(h, ls, " one", "markup.quote.markdown", "comment")
+    expect(h, ls, "one", "markup.quote.markdown", "comment")
+    assert(holds(tok(ls, "one"), "meta.paragraph.markdown"))
     assert(holds(nth(ls, ">", 0), "punctuation.definition.quote.begin.markdown"))
     assert_eq(h.category_of(nth(ls, ">", 0)), "comment")
     assert(holds(tok(ls, "two"), "markup.quote.markdown"))
@@ -350,40 +353,50 @@ markdown_lists()
     val h = hl("md")
     val (ls, _) = lines_of(h, "- a\n* b\n+ c *d*\n1. e\n2) f\n  - nested\n\nafter")
 
-    for m in ["-", "*", "+", "1.", "2)"]
+    for m in ["-", "*", "+"]
         assert(holds(tok(ls, m), "punctuation.definition.list.begin.markdown"), m)
-        assert(holds(tok(ls, m), "markup.list.markdown"), m)
+        assert(holds(tok(ls, m), "markup.list.unnumbered.markdown"), m)
+
+    for m in ["1.", "2)"]
+        assert(holds(tok(ls, m), "punctuation.definition.list.begin.markdown"), m)
+        assert(holds(tok(ls, m), "markup.list.numbered.markdown"), m)
 
     assert_eq(h.category_of(tok(ls, "1.")), "punctuation")
-    assert(holds(tok(ls, " a"), "markup.list.markdown"))
+    assert(holds(tok(ls, "a"), "markup.list.unnumbered.markdown"))
     expect(h, ls, "d", "markup.italic.markdown", "type")
-    assert(holds(tok(ls, "after"), "text.html.markdown"))
-    assert(!holds(tok(ls, "after"), "markup.list.markdown"))
+
+    // The nested item is inside the numbered one, and the empty line ends both.
+    assert(holds(tok(ls, "nested"), "markup.list.numbered.markdown"))
+    assert(holds(tok(ls, "nested"), "markup.list.unnumbered.markdown"))
+    assert(holds(tok(ls, "after"), "meta.paragraph.markdown"))
+    assert(!holds(tok(ls, "after"), "markup.list.numbered.markdown"))
 
 @test("markdown: a table row, its delimiter row, and a cell with code in it")
 markdown_table()
     val h = hl("md")
     val (ls, _) = lines_of(h, "| a | `b` |\n|---|:-:|")
 
-    expect(h, ls, "|", "punctuation.separator.table.markdown", "punctuation")
+    expect(h, ls, "|", "punctuation.definition.table.markdown", "punctuation")
     expect(h, ls, "b", "markup.inline.raw.string.markdown", "string")
-    assert(holds(tok(ls, "|---|:-:|"), "markup.table.markdown"))
+    expect(h, ls, "---", "punctuation.separator.table.markdown", "punctuation")
+    assert(holds(tok(ls, ":-:"), "markup.table.markdown"))
 
 @test("markdown: a fence naming a carried language colours its lines as that language, and the markers stay Markdown")
 markdown_embedded_fences()
     val h = hl("md")
 
-    // The info string, the language it names, a line of that language, the token checked, its scope.
+    // The info string, the name of its embedded scope (VS Code's: `shellscript` for the shell, `jsonc`
+    // for JSON with comments), a line of that language, the token checked, its scope.
     val cases = [
         ("avin", "avin", "val n = 42", "val", "keyword.declaration.avin"),
         ("sysl", "sysl", "val n = 42", "val", "keyword.declaration.sysl"),
         ("lavin", "lavin", "    val n = 42", "val", "keyword.declaration.avin"),
-        ("bash", "bash", "echo hi", "echo", "support.function.builtin.shell"),
-        ("sh", "bash", "echo hi", "echo", "support.function.builtin.shell"),
-        ("shell", "bash", "echo hi", "echo", "support.function.builtin.shell"),
-        ("zsh", "bash", "echo hi", "echo", "support.function.builtin.shell"),
+        ("bash", "shellscript", "echo hi", "echo", "support.function.builtin.shell"),
+        ("sh", "shellscript", "echo hi", "echo", "support.function.builtin.shell"),
+        ("shell", "shellscript", "echo hi", "echo", "support.function.builtin.shell"),
+        ("zsh", "shellscript", "echo hi", "echo", "support.function.builtin.shell"),
         ("json", "json", "{\"a\": 1}", "1", "constant.numeric.json"),
-        ("jsonc", "json", "{\"a\": 1}", "1", "constant.numeric.json"),
+        ("jsonc", "jsonc", "{\"a\": 1}", "1", "constant.numeric.json"),
         ("yaml", "yaml", "a: [1, true]", "a", "entity.name.tag.yaml"),
         ("yml", "yaml", "a: [1, true]", "a", "entity.name.tag.yaml"),
         ("hocon", "hocon", "a = 1", "1", "constant.numeric.hocon"),
@@ -452,17 +465,62 @@ markdown_plain_fences()
     expect(h, ls, "val n = 42 # not code", "markup.raw.block.markdown", "string")
     expect(h, ls, "bare", "markup.raw.block.markdown", "string")
     expect(h, ls, "var x = 1", "markup.raw.block.markdown", "string")
-    assert(holds(tok(ls, "text"), "fenced_code.block.language.markdown"))
+    assert(holds(tok(ls, "text"), "fenced_code.block.language"))
+    assert_eq(h.category_of(tok(ls, "text")), "type")
+
+    // VS Code's fence for JavaScript includes a grammar not carried here, so it is dropped and the
+    // fence is the one for no known language.
+    assert(holds(tok(ls, "js"), "fenced_code.block.language"))
+    assert(!holds(tok(ls, "var x = 1"), "meta.embedded.block.javascript"))
     assert(st == settled(h))
 
 @test("markdown: a fence indented under a list item is still coloured")
 markdown_nested_fence()
     val h = hl("md")
-    val (ls, _) = lines_of(h, "1. step\n\n    ```bash\n    echo hi\n    ```\n\n2. next")
+    val (ls, _) = lines_of(h, "1. step\n\n   ```json\n   {\"a\": 1}\n   ```\n\n2. next")
 
-    assert(holds(tok(ls, "echo"), "support.function.builtin.shell"))
-    assert(holds(tok(ls, "echo"), "markup.fenced_code.block.markdown"))
+    assert(holds(tok(ls, "1"), "constant.numeric.json"))
+    assert(holds(tok(ls, "1"), "markup.fenced_code.block.markdown"))
+    assert(holds(tok(ls, "1"), "markup.list.numbered.markdown"))
     assert(holds(tok(ls, "2."), "punctuation.definition.list.begin.markdown"))
+
+@test("markdown: a block indented four columns or a tab is code, as a string; after a paragraph it continues the paragraph")
+markdown_indented_code()
+    val h = hl("md")
+    val (ls, st) = lines_of(h, "A paragraph line\ncontinued here\n    and indented, still the paragraph\n\n    code block line\n\ttab code\n\nafter\n")
+
+    assert(holds(tok(ls, "continued here"), "meta.paragraph.markdown"))
+    assert(holds(tok(ls, "    and indented, still the paragraph"), "meta.paragraph.markdown"))
+    assert(!holds(tok(ls, "    and indented, still the paragraph"), "markup.raw.block.markdown"))
+    expect(h, ls, "    code block line", "markup.raw.block.markdown", "string")
+    expect(h, ls, "\ttab code", "markup.raw.block.markdown", "string")
+    assert(!holds(tok(ls, "after"), "markup.raw.block.markdown"))
+    assert(st == settled(h))
+
+@test("markdown: an HTML comment block runs over its lines as a comment, and front matter is YAML")
+markdown_html_and_front_matter()
+    val h = hl("md")
+    val (ls, st) = lines_of(h, "---\ntitle: x\n---\n<!-- note\nover lines -->\nafter\n")
+
+    assert(holds(nth(ls, "---", 0), "punctuation.definition.begin.frontmatter"))
+    assert(holds(nth(ls, "---", 1), "punctuation.definition.end.frontmatter"))
+    expect(h, ls, "title", "entity.name.tag.yaml", "function")
+    assert(holds(tok(ls, "title"), "meta.embedded.block.frontmatter"))
+    expect(h, ls, "<!--", "punctuation.definition.comment.html", "comment")
+    expect(h, ls, "over lines ", "comment.block.html", "comment")
+    assert(holds(tok(ls, "after"), "meta.paragraph.markdown"))
+    assert(st == settled(h))
+
+    // Any other HTML block's rules include only the HTML grammar, so they are dropped, and it is a
+    // paragraph, as in VS Code with no HTML grammar beside it.
+    val (div, _) = lines_of(h, "<div class=\"x\">\n  <b>bold</b>\n</div>\n")
+
+    assert(holds(tok(div, "  <b>bold</b>"), "meta.paragraph.markdown"))
+
+    // Front matter only opens on the document's first line.
+    val (late, _) = lines_of(h, "\n---\ntitle: x\n---")
+
+    assert(!holds(tok(late, "title: x"), "meta.embedded.block.frontmatter"))
 
 @test("markdown: this repository's README tokenizes whole, its hocon and sysl blocks embedded")
 markdown_real_file()
@@ -516,6 +574,19 @@ category_markdown()
     assert_eq(category_of_scopes([d, "markup.quote.markdown", "punctuation.definition.quote.begin.markdown"]), "comment")
     assert_eq(category_of_scopes([d, "markup.list.markdown", "punctuation.definition.list.begin.markdown"]), "punctuation")
     assert_eq(category_of_scopes([d, "markup.list.markdown"]), "")
+
+    // VS Code's own block scopes: the containers carry no colour, what is inside them keeps its own.
+    assert_eq(category_of_scopes([d, "markup.list.unnumbered.markdown", "punctuation.definition.list.begin.markdown"]), "punctuation")
+    assert_eq(category_of_scopes([d, "markup.list.numbered.markdown", "meta.paragraph.markdown"]), "")
+    assert_eq(category_of_scopes([d, "markup.quote.markdown", "meta.paragraph.markdown"]), "comment")
+    assert_eq(category_of_scopes([d, "meta.paragraph.markdown", "markup.heading.setext.2.markdown"]), "function")
+    assert_eq(category_of_scopes([d, "markup.raw.block.markdown"]), "string")
+    assert_eq(category_of_scopes([d, "markup.fenced_code.block.markdown"]), "")
+    assert_eq(category_of_scopes([d, "markup.fenced_code.block.markdown", "fenced_code.block.language"]), "type")
+    assert_eq(category_of_scopes([d, "meta.image.inline.markdown", "markup.underline.link.image.markdown"]), "variable")
+    assert_eq(category_of_scopes([d, "punctuation.definition.begin.frontmatter"]), "punctuation")
+    assert_eq(category_of_scopes([d, "meta.embedded.block.frontmatter", "entity.name.tag.yaml"]), "function")
+    assert_eq(category_of_scopes([d, "comment.block.html", "punctuation.definition.comment.html"]), "comment")
     assert_eq(category_of_scopes([d, "meta.separator.markdown"]), "punctuation")
     assert_eq(category_of_scopes([d, "markup.table.markdown"]), "")
     assert_eq(category_of_scopes([d]), "")

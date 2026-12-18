@@ -1,0 +1,59 @@
+#:markup.heading.markdown,heading.1.markdown,punctuation.definition.heading.markdown |  :markup.heading.markdown,heading.1.markdown | The highlighter:markup.heading.markdown,heading.1.markdown,entity.name.section.markdown
+
+A paragraph with :meta.paragraph.markdown | **:meta.paragraph.markdown,markup.bold.markdown,punctuation.definition.bold.markdown | bold:meta.paragraph.markdown,markup.bold.markdown | **:meta.paragraph.markdown,markup.bold.markdown,punctuation.definition.bold.markdown | , :meta.paragraph.markdown | *:meta.paragraph.markdown,markup.italic.markdown,punctuation.definition.italic.markdown | italic:meta.paragraph.markdown,markup.italic.markdown | *:meta.paragraph.markdown,markup.italic.markdown,punctuation.definition.italic.markdown | , :meta.paragraph.markdown | ~~:meta.paragraph.markdown,markup.strikethrough.markdown,punctuation.definition.strikethrough.markdown | struck:meta.paragraph.markdown,markup.strikethrough.markdown | ~~:meta.paragraph.markdown,markup.strikethrough.markdown,punctuation.definition.strikethrough.markdown |  and :meta.paragraph.markdown | `:meta.paragraph.markdown,markup.inline.raw.string.markdown,punctuation.definition.raw.markdown | code:meta.paragraph.markdown,markup.inline.raw.string.markdown | `:meta.paragraph.markdown,markup.inline.raw.string.markdown,punctuation.definition.raw.markdown |  text,:meta.paragraph.markdown
+continued on a second line that has no marker of its own,:meta.paragraph.markdown
+    and an indented third line that still continues it.:meta.paragraph.markdown
+
+Setext heading:meta.paragraph.markdown
+==============:meta.paragraph.markdown,markup.heading.setext.1.markdown
+
+Another one:meta.paragraph.markdown
+-----------:meta.paragraph.markdown,markup.heading.setext.2.markdown
+
+>:markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown | A block quote with a :markup.quote.markdown,meta.paragraph.markdown | [:markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,punctuation.definition.link.title.begin.markdown | link:markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,string.other.link.title.markdown | ]:markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,punctuation.definition.link.title.end.markdown | (:markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,punctuation.definition.metadata.markdown | https://example.com:markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,markup.underline.link.markdown |  :markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown | ":markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,string.other.link.description.title.markdown,punctuation.definition.string.begin.markdown | title:markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,string.other.link.description.title.markdown | ":markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,string.other.link.description.title.markdown,punctuation.definition.string.end.markdown | ):markup.quote.markdown,meta.paragraph.markdown,meta.link.inline.markdown,punctuation.definition.metadata.markdown | .:markup.quote.markdown,meta.paragraph.markdown
+>:markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown | -:markup.quote.markdown,markup.list.unnumbered.markdown,punctuation.definition.list.begin.markdown |  :markup.quote.markdown,markup.list.unnumbered.markdown | a list inside the quote:markup.quote.markdown,markup.list.unnumbered.markdown,meta.paragraph.markdown
+>:markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown |   :markup.quote.markdown,markup.list.unnumbered.markdown | continued under the item:markup.quote.markdown,markup.list.unnumbered.markdown,meta.paragraph.markdown
+>:markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown |   :markup.quote.markdown,markup.list.unnumbered.markdown | >:markup.quote.markdown,markup.list.unnumbered.markdown,markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown,markup.list.unnumbered.markdown,markup.quote.markdown | and a quote inside that list:markup.quote.markdown,markup.list.unnumbered.markdown,markup.quote.markdown,meta.paragraph.markdown
+>:markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown |   :markup.quote.markdown,markup.list.unnumbered.markdown | >:markup.quote.markdown,markup.list.unnumbered.markdown,markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown,markup.list.unnumbered.markdown,markup.quote.markdown | two lines long:markup.quote.markdown,markup.list.unnumbered.markdown,markup.quote.markdown,meta.paragraph.markdown
+>:markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown |   :markup.quote.markdown,markup.list.unnumbered.markdown | back in the list:markup.quote.markdown,markup.list.unnumbered.markdown,meta.paragraph.markdown
+>:markup.quote.markdown,punctuation.definition.quote.begin.markdown |  :markup.quote.markdown | back in the quote:markup.quote.markdown,meta.paragraph.markdown
+outside again, a paragraph:meta.paragraph.markdown
+
+-:markup.list.unnumbered.markdown,punctuation.definition.list.begin.markdown |  :markup.list.unnumbered.markdown | one:markup.list.unnumbered.markdown,meta.paragraph.markdown
+-:markup.list.unnumbered.markdown,punctuation.definition.list.begin.markdown |  :markup.list.unnumbered.markdown | two:markup.list.unnumbered.markdown,meta.paragraph.markdown
+  :markup.list.unnumbered.markdown | -:markup.list.unnumbered.markdown,markup.list.unnumbered.markdown,punctuation.definition.list.begin.markdown |  :markup.list.unnumbered.markdown,markup.list.unnumbered.markdown | nested:markup.list.unnumbered.markdown,markup.list.unnumbered.markdown,meta.paragraph.markdown
+    :markup.list.unnumbered.markdown | with a continuation:markup.list.unnumbered.markdown,meta.paragraph.markdown
+
+  :markup.list.unnumbered.markdown | after an empty line, still the item:markup.list.unnumbered.markdown,meta.paragraph.markdown
+3.:markup.list.numbered.markdown,punctuation.definition.list.begin.markdown |  :markup.list.numbered.markdown | numbered:markup.list.numbered.markdown,meta.paragraph.markdown
+4.:markup.list.numbered.markdown,punctuation.definition.list.begin.markdown |  :markup.list.numbered.markdown | and another:markup.list.numbered.markdown,meta.paragraph.markdown
+
+    :markup.list.numbered.markdown | an indented code block:markup.list.numbered.markdown,meta.paragraph.markdown
+    :markup.list.numbered.markdown | with two lines:markup.list.numbered.markdown,meta.paragraph.markdown
+
+<div class="note">:meta.paragraph.markdown
+  <p>An HTML block.</p>:meta.paragraph.markdown
+</div>:meta.paragraph.markdown
+
+<!--:comment.block.html,punctuation.definition.comment.html |  a comment :comment.block.html | -->:comment.block.html,punctuation.definition.comment.html
+
+|:markup.table.markdown,punctuation.definition.table.markdown |  a :markup.table.markdown | |:markup.table.markdown,punctuation.definition.table.markdown |  b :markup.table.markdown | |:markup.table.markdown,punctuation.definition.table.markdown
+|:markup.table.markdown,punctuation.definition.table.markdown | ---:markup.table.markdown,punctuation.separator.table.markdown | |:markup.table.markdown,punctuation.definition.table.markdown | ---:markup.table.markdown,punctuation.separator.table.markdown | |:markup.table.markdown,punctuation.definition.table.markdown
+|:markup.table.markdown,punctuation.definition.table.markdown |  1 :markup.table.markdown | |:markup.table.markdown,punctuation.definition.table.markdown |  2 :markup.table.markdown | |:markup.table.markdown,punctuation.definition.table.markdown
+
+***:meta.separator.markdown
+
+![:meta.paragraph.markdown,meta.image.inline.markdown,punctuation.definition.link.description.begin.markdown | an image:meta.paragraph.markdown,meta.image.inline.markdown,string.other.link.description.markdown | ]:meta.paragraph.markdown,meta.image.inline.markdown,punctuation.definition.link.description.end.markdown | (:meta.paragraph.markdown,meta.image.inline.markdown,punctuation.definition.metadata.markdown | pic.png:meta.paragraph.markdown,meta.image.inline.markdown,markup.underline.link.image.markdown | ):meta.paragraph.markdown,meta.image.inline.markdown,punctuation.definition.metadata.markdown |  and :meta.paragraph.markdown | <:meta.paragraph.markdown,meta.link.inet.markdown,punctuation.definition.link.markdown | https://example.com:meta.paragraph.markdown,meta.link.inet.markdown,markup.underline.link.markdown | >:meta.paragraph.markdown,meta.link.inet.markdown,punctuation.definition.link.markdown |  and :meta.paragraph.markdown | [:meta.paragraph.markdown,meta.link.reference.markdown,punctuation.definition.link.title.begin.markdown | a ref:meta.paragraph.markdown,meta.link.reference.markdown,string.other.link.title.markdown | ]:meta.paragraph.markdown,meta.link.reference.markdown,punctuation.definition.link.title.end.markdown | [:meta.paragraph.markdown,meta.link.reference.markdown,punctuation.definition.constant.begin.markdown | r:meta.paragraph.markdown,meta.link.reference.markdown,constant.other.reference.link.markdown | ]:meta.paragraph.markdown,meta.link.reference.markdown,punctuation.definition.constant.end.markdown | .:meta.paragraph.markdown
+
+[:meta.link.reference.def.markdown,punctuation.definition.constant.markdown | r:meta.link.reference.def.markdown,constant.other.reference.link.markdown | ]:meta.link.reference.def.markdown,punctuation.definition.constant.markdown | ::meta.link.reference.def.markdown,punctuation.separator.key-value.markdown |  :meta.link.reference.def.markdown | https://example.com/ref:meta.link.reference.def.markdown,markup.underline.link.markdown |  :meta.link.reference.def.markdown | ":meta.link.reference.def.markdown,string.other.link.description.title.markdown,punctuation.definition.string.begin.markdown | Ref:meta.link.reference.def.markdown,string.other.link.description.title.markdown | ":meta.link.reference.def.markdown,string.other.link.description.title.markdown,punctuation.definition.string.end.markdown
+
+Escapes: :meta.paragraph.markdown | \*:meta.paragraph.markdown,constant.character.escape.markdown | not emphasis:meta.paragraph.markdown | \*:meta.paragraph.markdown,constant.character.escape.markdown |  and &amp; an entity.:meta.paragraph.markdown
+
+	a code block indented by a tab:markup.raw.block.markdown
+
+<!--:comment.block.html,punctuation.definition.comment.html |  a comment:comment.block.html
+over two lines :comment.block.html | -->:comment.block.html,punctuation.definition.comment.html
+
+<pre>:meta.paragraph.markdown
+  preformatted:meta.paragraph.markdown
+</pre>:meta.paragraph.markdown

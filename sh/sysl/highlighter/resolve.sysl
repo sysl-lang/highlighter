@@ -17,6 +17,13 @@ import sysl.text.Search
 // own answer. Resolution therefore runs to a fixed point: each pass hands a cycle the list the
 // previous pass reached for that key, the lists only ever grow, and the passes stop when no key's
 // list changed length, or after six. Real grammars settle in two or three.
+//
+// **A rule all of whose `patterns` are missing is dropped**, as vscode-textmate drops it: a
+// `begin`/`end` pair, a `begin`/`while` pair or a bare list of `patterns` whose every entry is an
+// include that resolves to nothing — another grammar's scope, a `#name` the repository lacks, or a rule
+// dropped the same way — takes no part, so its `begin` never matches. Markdown's HTML blocks, whose
+// only pattern includes the HTML grammar, are paragraphs for that reason. A rule still being decided
+// when an include cycles back to it counts as present.
 
 /** One resolved rule: a `match`, or the `begin` half of a `begin`/`end` or `begin`/`while` pair
  * carrying what the pair needs once it has started.
@@ -59,7 +66,7 @@ private[highlighter] struct Resolved
     warnings: Buf[string]
 
 private[highlighter] resolve(g: Grammar) -> Resolved
-    var r = Resolver(g.repository, map(), map(), buf(), buf(), map())
+    var r = Resolver(g.repository, map(), map(), buf(), buf(), map(), map(), buf())
     var before: Map[string, usize] = map()
     var passes = 0
     var done = false
@@ -120,6 +127,56 @@ private struct Resolver
 
     compiled: Map[string, Option[&Regex]]
 
+    // Whether each rule, by `Pattern.id`, is dropped; and the rules being decided right now.
+    dropped_ids: Map[usize, bool]
+    deciding: Buf[usize]
+
+    // Whether a rule takes no part: an include that resolves to nothing, or a rule with `patterns`,
+    // every one of them dropped. A `match` rule is never dropped, nor one with no `patterns`.
+    dropped(*self, p: Pattern) -> bool
+        self.dropped_ids.get(p.id) match
+            Some(d) -> return d
+            None -> ()
+
+        for id in self.deciding.view()
+            if id == p.id then return false
+
+        self.deciding.push(p.id)
+
+        val d = self.decide(p)
+
+        self.deciding.pop()
+        self.dropped_ids.put(p.id, d)
+        d
+    end dropped
+
+    decide(*self, p: Pattern) -> bool
+        p.include match
+            Some(inc) ->
+                if inc == "$self" || inc == "$base" then return false
+                if !inc.starts_with("#") then return true
+
+                val entry = self.repo.get(inc[1..]) match
+                    Some(e) -> e
+                    None -> return true
+
+                return self.dropped(entry)
+            None -> ()
+
+        if p.match_rx.is_some() then return false
+
+        val ps = p.patterns match
+            Some(ps) -> ps
+            None -> return false
+
+        if ps.len() == 0 then return false
+
+        for q in ps.view()
+            if !self.dropped(q) then return false
+
+        true
+    end decide
+
     // A pattern compiled once per source text, across every pass. One that does not compile is
     // reported in the warnings, once, and the rule holding it is dropped.
     regex(*self, src: string) -> Option[&Regex]
@@ -161,6 +218,8 @@ private struct Resolver
         var out: Buf[Rule] = buf()
 
         for p in patterns.view()
+            if self.dropped(p) then continue
+
             for r in self.one(p).view()
                 out.push(r)
 

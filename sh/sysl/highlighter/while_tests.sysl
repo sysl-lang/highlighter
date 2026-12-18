@@ -4,7 +4,9 @@ module sh.sysl.highlighter
 import sysl.buf.{Buf, buf}
 import sysl.text.{join, split}
 
-// TextMate's `begin`/`while` rules: a pair that lasts while each next line matches its `while`. Every
+// TextMate's `begin`/`while` rules: a pair that lasts while each next line matches its `while`; and
+// vscode-textmate's dropping of a rule whose every pattern is missing, which Markdown's HTML blocks and
+// fences for languages not carried here depend on. Every
 // expectation here is what vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1 makes of the same grammar
 // and text, written as `dump` writes it: each line's tokens as `text:scopes` (the grammar's own scope
 // left out, adjacent tokens with the same scopes joined), separated by ` | `.
@@ -237,6 +239,40 @@ while_captures_and_end()
 
     assert_eq(dump(grammar(g), "# a\n### b\nc\nnever"), want)
 end while_captures_and_end
+
+@test("dropped: a rule whose every pattern resolves to nothing takes no part; a mixed, cyclic or empty one stays")
+dropped_rules()
+    val g = raw"""
+        { "scopeName": "source.w",
+          "patterns": [
+            { "begin": "a<", "end": ">", "name": "external.w", "patterns": [ { "include": "source.other" } ] },
+            { "begin": "b<", "while": "^b", "name": "missing.w", "patterns": [ { "include": "#nothing" } ] },
+            { "begin": "c<", "end": ">", "name": "mixed.w", "patterns": [ { "include": "source.other" }, { "match": "x", "name": "x.w" } ] },
+            { "include": "#group" },
+            { "begin": "e<", "end": ">", "name": "outer.w", "patterns": [ { "begin": "\\(", "end": "\\)", "patterns": [ { "include": "source.other" } ] } ] },
+            { "include": "#cycle" },
+            { "begin": "g<", "end": ">", "name": "empty.w" },
+            { "match": "<", "name": "lt.w" }
+          ],
+          "repository": {
+            "group": { "patterns": [ { "include": "#nothing" }, { "include": "source.other" } ] },
+            "cycle": { "begin": "f<", "end": ">", "name": "cycle.w", "patterns": [ { "include": "#cycle" } ] }
+          }
+        }
+        """
+
+    // `a<` includes another grammar, `b<` a missing name, `e<` only a rule itself dropped: each is gone,
+    // and `<` is the next rule's. `c<` has one rule left, `f<` includes itself, `g<` has no patterns.
+    val want = expect([
+        "a: | <:lt.w | x>:",
+        "b: | <:lt.w | x>:",
+        "c<:mixed.w | x:mixed.w,x.w | >:mixed.w",
+        "e: | <:lt.w | x>:",
+        "f<x>:cycle.w",
+        "g<x>:empty.w"])
+
+    assert_eq(dump(grammar(g), "a<x>\nb<x>\nc<x>\ne<x>\nf<x>\ng<x>"), want)
+end dropped_rules
 
 @test("while: a while rule fed a line at a time tokenizes exactly as the whole text does")
 line_at_a_time()

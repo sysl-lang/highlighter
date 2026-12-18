@@ -1,0 +1,74 @@
+<span class="hl-punctuation">---</span>
+<span class="hl-function">title</span><span class="hl-punctuation">:</span> <span class="hl-string">Fences</span>
+<span class="hl-function">tags</span><span class="hl-punctuation">:</span> <span class="hl-punctuation">[</span><span class="hl-string">a</span><span class="hl-punctuation">,</span> <span class="hl-string">b</span><span class="hl-punctuation">]</span>
+<span class="hl-punctuation">---</span>
+
+A fence for each language carried:
+
+<span class="hl-punctuation">```</span><span class="hl-type">sysl</span>
+<span class="hl-function">main</span>()
+    <span class="hl-keyword">val</span> n = <span class="hl-number">42</span> <span class="hl-comment">//</span><span class="hl-comment"> the answer</span>
+    <span class="hl-function">println</span>(<span class="hl-keyword">s</span><span class="hl-string">&quot;</span><span class="hl-string">n is </span><span class="hl-punctuation">${</span><span class="hl-string">n</span><span class="hl-punctuation">}</span><span class="hl-string">&quot;</span>)
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">avin</span>
+<span class="hl-keyword">def</span> <span class="hl-function">main</span><span class="hl-punctuation">()</span><span class="hl-keyword">:</span> <span class="hl-type">Unit</span> <span class="hl-keyword">=</span>
+  <span class="hl-keyword">val</span> <span class="hl-variable">s</span> <span class="hl-keyword">=</span> <span class="hl-string">&quot;</span><span class="hl-string">hello</span><span class="hl-string">&quot;</span>
+  <span class="hl-function">println</span><span class="hl-punctuation">(</span>s<span class="hl-punctuation">)</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">lavin</span>
+Some prose.
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">bash</span>
+<span class="hl-keyword">for</span> <span class="hl-variable">f</span> <span class="hl-keyword">in</span> <span class="hl-string">*.txt</span><span class="hl-punctuation">;</span> <span class="hl-keyword">do</span> <span class="hl-function">echo</span> <span class="hl-string">&quot;</span><span class="hl-variable">$</span><span class="hl-variable">f</span><span class="hl-string">&quot;</span><span class="hl-punctuation">;</span> <span class="hl-keyword">done</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">sh</span>
+<span class="hl-keyword">export</span> <span class="hl-variable">X</span><span class="hl-keyword">=</span><span class="hl-number">1</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">json</span>
+<span class="hl-punctuation">{</span> <span class="hl-punctuation">&quot;</span><span class="hl-type">a</span><span class="hl-punctuation">&quot;</span><span class="hl-punctuation">:</span> <span class="hl-punctuation">[</span><span class="hl-number">1</span><span class="hl-punctuation">,</span> <span class="hl-variable">true</span><span class="hl-punctuation">,</span> <span class="hl-variable">null</span><span class="hl-punctuation">]</span> <span class="hl-punctuation">}</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">jsonc</span>
+<span class="hl-punctuation">{</span> <span class="hl-punctuation">&quot;</span><span class="hl-type">a</span><span class="hl-punctuation">&quot;</span><span class="hl-punctuation">:</span> <span class="hl-number">1</span> <span class="hl-punctuation">}</span> <span class="hl-comment">//</span><span class="hl-comment"> note</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">~~~</span><span class="hl-type">yaml</span>
+<span class="hl-function">key</span><span class="hl-punctuation">:</span> <span class="hl-string">value</span>
+<span class="hl-function">list</span><span class="hl-punctuation">:</span>
+  <span class="hl-punctuation">-</span> <span class="hl-number">1</span>
+<span class="hl-punctuation">~~~</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">hocon</span>
+<span class="hl-function">a.b</span> <span class="hl-keyword">=</span> <span class="hl-string">&quot;</span><span class="hl-string">c</span><span class="hl-string">&quot;</span>
+<span class="hl-keyword">include</span> <span class="hl-string">&quot;</span><span class="hl-string">x.conf</span><span class="hl-string">&quot;</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">```</span><span class="hl-type">conf</span>
+<span class="hl-function">port</span> <span class="hl-keyword">=</span> <span class="hl-number">8080</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">````</span><span class="hl-type">text</span>
+<span class="hl-string">```</span>
+<span class="hl-string">not closed by three</span>
+<span class="hl-punctuation">````</span>
+
+<span class="hl-punctuation">```</span>
+<span class="hl-string">no language</span>
+<span class="hl-punctuation">```</span>
+
+<span class="hl-punctuation">-</span> a list item holding a fence:
+
+  <span class="hl-punctuation">```</span><span class="hl-type">json</span>
+  <span class="hl-punctuation">{</span> <span class="hl-punctuation">&quot;</span><span class="hl-type">nested</span><span class="hl-punctuation">&quot;</span><span class="hl-punctuation">:</span> <span class="hl-variable">true</span> <span class="hl-punctuation">}</span>
+  <span class="hl-punctuation">```</span>
+
+<span class="hl-comment">&gt;</span><span class="hl-comment"> </span><span class="hl-comment">a quote holding one:</span>
+<span class="hl-comment">&gt;</span>
+<span class="hl-comment">&gt;</span><span class="hl-comment"> </span><span class="hl-comment">```</span><span class="hl-type">yaml</span>
+<span class="hl-comment">&gt;</span><span class="hl-comment"> </span><span class="hl-function">k</span><span class="hl-punctuation">:</span><span class="hl-comment"> </span><span class="hl-string">v</span>
+<span class="hl-comment">&gt;</span><span class="hl-comment"> </span><span class="hl-comment">```</span>
