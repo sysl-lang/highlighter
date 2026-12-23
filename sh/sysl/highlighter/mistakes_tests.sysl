@@ -1,0 +1,320 @@
+module sh.sysl.highlighter
+@tests
+
+import sysl.buf.{Buf, buf}
+import sysl.text.{Search, join}
+
+// A grammar's mistakes, told apart from the grammars it includes that nobody supplies: all of them
+// (`mistakes`), those highlighting has met (`mistakes_met`), and the missing (`missing_includes`).
+
+private said(found: Buf[Mistake]) -> string
+    var out: Buf[string] = buf()
+
+    for m in found.view()
+        out.push(s"${m.scope}: ${m.message}")
+
+    join(out.view(), "\n")
+
+private grammar(text: string) -> Highlighter = from_json(text).expect("a grammar")
+
+private together(first: string, second: string) -> Highlighter
+    val reg = registry()
+
+    reg.add_json(second).expect("the second loads")
+    reg.from_json(first).expect("the first loads")
+
+@test("mistakes: a pattern that does not compile is one, in the grammar that holds it")
+mistake_pattern()
+    val h = grammar(raw"""
+        { "scopeName": "source.m", "patterns": [ { "match": "(", "name": "x" }, { "match": "ok", "name": "keyword.m" } ] }
+        """)
+    val m = h.mistakes()
+
+    assert_eq(m.len(), 1)
+    assert_eq(m[0].scope, "source.m")
+    assert(m[0].message.starts_with("regex compile failed: ( — "), m[0].message)
+    assert_eq(h.missing_includes().len(), 0)
+    assert_eq(h.load_warnings().len(), 1)
+    assert_eq(h.load_warnings()[0], m[0].message)
+
+@test("mistakes: an include of a grammar nobody supplies is missing and no mistake, named or not")
+mistake_missing_grammar()
+    val h = grammar(raw"""
+        { "scopeName": "source.m", "patterns": [ { "include": "source.no" }, { "include": "source.no#rule" }, { "match": "(" } ] }
+        """)
+
+    assert_eq(h.mistakes().len(), 1)
+
+    val missing = h.missing_includes()
+
+    assert_eq(missing.len(), 2)
+    assert_eq(missing[0], "'source.m' includes 'source.no', and no grammar supplies 'source.no'")
+    assert_eq(missing[1], "'source.m' includes 'source.no#rule', and no grammar supplies 'source.no'")
+
+    // The warnings are both, the mistakes first.
+    val all = h.load_warnings()
+
+    assert_eq(all.len(), 3)
+    assert_eq(all[0], h.mistakes()[0].message)
+    assert_eq(all[1], missing[0])
+    assert_eq(all[2], missing[1])
+
+    h.highlight("text")
+    assert_eq(h.mistakes_met().len(), 1)
+end mistake_missing_grammar
+
+@test("mistakes: an include of a rule the grammar itself does not have is one, however it is written")
+mistake_own_rule()
+    val h = grammar(raw"""
+        { "scopeName": "source.m", "patterns": [ { "include": "#no" }, { "include": "source.m#nor" } ] }
+        """)
+
+    assert_eq(said(h.mistakes()),
+              "source.m: 'source.m' includes '#no', and has no 'no' in its repository\n" +
+              "source.m: 'source.m' includes 'source.m#nor', and the grammar 'source.m' has no 'nor' in its repository")
+    assert_eq(h.missing_includes().len(), 0)
+    assert_eq(h.mistakes_met().len(), 0)
+
+    h.highlight("text")
+    assert_eq(said(h.mistakes_met()), said(h.mistakes()))
+end mistake_own_rule
+
+@test("mistakes: an include of a rule a supplied grammar does not have is one, the includer's")
+mistake_other_rule()
+    val h = together(raw"""
+        { "scopeName": "source.m", "patterns": [ { "include": "source.o#no" } ] }
+        """,
+                     raw"""
+                         { "scopeName": "source.o", "patterns": [] }
+                         """)
+    val want = "source.m: 'source.m' includes 'source.o#no', and the grammar 'source.o' has no 'no' in its repository"
+
+    assert_eq(said(h.mistakes()), want)
+    assert_eq(h.missing_includes().len(), 0)
+
+    h.highlight("text")
+    assert_eq(said(h.mistakes_met()), want)
+
+@test("mistakes: a name a list's own repository has is found inside the list and not outside it")
+mistake_nested_repository()
+    val h = grammar(raw"""
+        { "scopeName": "source.n",
+          "patterns": [ { "include": "#list" }, { "include": "#inner" } ],
+          "repository": { "list": { "patterns": [ { "include": "#inner" } ],
+                                    "repository": { "inner": { "match": "a", "name": "keyword.n" } } } } }
+        """)
+    val want = "source.n: 'source.n' includes '#inner', and has no 'inner' in its repository"
+
+    assert_eq(said(h.mistakes()), want)
+    h.highlight("a")
+    assert_eq(said(h.mistakes_met()), want)
+
+@test("mistakes: $self, $base and the grammar's own scope are none")
+mistake_self()
+    val h = grammar(raw"""
+        { "scopeName": "source.s", "patterns": [ { "begin": "<", "end": ">", "patterns": [ { "include": "$self" }, { "include": "$base" }, { "include": "source.s" } ] } ] }
+        """)
+
+    h.highlight("<<>>")
+    assert_eq(h.load_warnings().len(), 0)
+    assert_eq(h.mistakes_met().len(), 0)
+
+@test("mistakes met: nothing before the first text, then only what the text reached")
+met_reached_only()
+    val h = grammar(raw"""
+        { "scopeName": "source.r",
+          "patterns": [
+            { "begin": "<", "end": ">", "patterns": [ { "match": "(inner" }, { "include": "#gone" } ] },
+            { "begin": "\\[", "end": "(end" },
+            { "match": "(top" }
+          ] }
+        """)
+
+    assert_eq(h.mistakes().len(), 4)
+
+    // `mistakes` compiled every pattern, and none of that is what text met.
+    assert_eq(h.mistakes_met().len(), 0)
+
+    h.highlight("plain")
+    assert_eq(h.mistakes_met().len(), 1)
+    assert(h.mistakes_met()[0].message.contains("(top"))
+
+    h.highlight("<")
+    assert_eq(h.mistakes_met().len(), 3)
+
+    h.highlight("[\nx")
+    assert_eq(h.mistakes_met().len(), 4)
+
+    // Met again, each is there once.
+    h.highlight("<[\n<")
+    assert_eq(h.mistakes_met().len(), 4)
+    assert_eq(h.mistakes().len(), 4)
+end met_reached_only
+
+@test("mistakes met: a pattern is reported as its grammar writes it, so it is one of the mistakes")
+met_as_written()
+    val h = grammar(raw"""
+        { "scopeName": "source.w", "patterns": [ { "match": "\\A(one\\z" }, { "begin": "<", "end": "\\A(two\\z" } ] }
+        """)
+
+    // The first line is where `\A` holds, the second where it does not.
+    h.highlight("<\nx")
+
+    val met = h.mistakes_met()
+
+    assert_eq(met.len(), 2)
+    assert(met[0].message.starts_with("regex compile failed: \\A(one\\z — "), met[0].message)
+    assert(met[1].message.starts_with("regex compile failed: \\A(two\\z — "), met[1].message)
+    assert_eq(h.mistakes().len(), 2)
+
+@test("mistakes met: one in an included grammar carries that grammar's scope")
+met_in_included()
+    val h = together(raw"""
+        { "scopeName": "source.a", "patterns": [ { "include": "source.b" } ] }
+        """,
+                     raw"""
+                         { "scopeName": "source.b", "patterns": [ { "match": "(b" }, { "include": "#no" }, { "begin": "<", "end": "(e" } ] }
+                         """)
+
+    // `mistakes` is this grammar's: what is in another is there once text has met it.
+    assert_eq(h.mistakes().len(), 0)
+
+    h.highlight("<")
+
+    val met = h.mistakes_met()
+
+    assert_eq(met.len(), 3)
+
+    for m in met.view()
+        assert_eq(m.scope, "source.b", m.message)
+
+    assert_eq(said(h.mistakes()), said(met))
+end met_in_included
+
+@test("mistakes: a supplied text that is no grammar is one, of the scope it was supplied for")
+mistake_refused_supply()
+    val reg = registry_from((scope) -> if scope == "source.bad" then Some("{}") else None)
+    val g = raw"""
+        { "scopeName": "source.a", "patterns": [ { "include": "source.bad#x" }, { "include": "source.none" } ] }
+        """
+    val want = "source.bad: the grammar supplied for 'source.bad' is not one: the grammar has no 'scopeName'"
+    val h = reg.from_json(g).expect("a")
+
+    assert_eq(said(h.mistakes()), want)
+    assert_eq(h.missing_includes().len(), 1)
+
+    h.highlight("x")
+    assert_eq(said(h.mistakes_met()), want)
+
+@test("mistakes met: asking reads no grammar")
+met_reads_nothing()
+    var asked: Buf[string] = buf()
+    val reg = registry_from((scope) ->
+        asked.push(scope)
+        None
+    )
+    val h = reg.from_json(raw"""
+        { "scopeName": "source.a", "patterns": [ { "begin": "<", "end": ">", "patterns": [ { "include": "source.later#x" } ] } ] }
+        """).expect("a")
+
+    // Deciding whether the pair holds anything asks for the grammar it names a rule of.
+    h.highlight("plain")
+
+    val before = asked.len()
+
+    assert_eq(h.mistakes_met().len(), 0)
+    assert_eq(asked.len(), before)
+
+    // Nor is one asked for that no text has come near.
+    val idle = reg.from_json(raw"""
+            { "scopeName": "source.i", "patterns": [ { "include": "source.never" } ] }
+            """).expect("i")
+
+    assert_eq(idle.mistakes_met().len(), 0)
+    assert_eq(asked.len(), before)
+
+@test("mistakes: what is answered is the caller's, and each highlighter keeps its own")
+met_is_a_copy()
+    val text = raw"""
+        { "scopeName": "source.c", "patterns": [ { "match": "(" } ] }
+        """
+    val one = grammar(text)
+    val two = grammar(text)
+
+    one.highlight("x")
+
+    val first = one.mistakes_met()
+
+    first.push(Mistake("source.x", "the caller's"))
+    assert_eq(one.mistakes_met().len(), 1)
+    assert_eq(two.mistakes_met().len(), 0)
+
+// ---- language names
+
+@test("names: a short name stands for a language's full name, in any case")
+names_short()
+    val cases = [("js", "javascript"), ("JSX", "javascript"), ("mjs", "javascript"), ("cjs", "javascript"), ("ts", "typescript"), ("sh", "bash"), ("zsh", "bash"), ("Shell", "bash"), ("console", "bash"), ("yml", "yaml"), ("jsonl", "json"), ("json5", "jsonc"), ("py", "python"), ("rb", "ruby"), ("rs", "rust"), ("kt", "kotlin"), ("kts", "kotlin"), ("h", "c"), ("c++", "cpp"), ("cxx", "cpp"), ("cc", "cpp"), ("hpp", "cpp"), ("cs", "csharp"), ("C#", "csharp"), ("tf", "terraform"), ("ps1", "powershell"), ("pwsh", "powershell"), ("docker", "dockerfile"), ("make", "makefile"), ("md", "markdown"), ("patch", "diff"), ("gql", "graphql")]
+
+    for c in cases
+        assert_eq(language_name(c.0), c.1, c.0)
+
+@test("names: every carried language answers to its full name, and a name of no other to itself")
+names_full()
+    for c in ["avin", "bash", "c", "cpp", "css", "diff", "dockerfile", "fish", "go", "graphql", "hocon", "html", "html-derivative", "javascript", "json", "jsonc", "kotlin", "lavin", "less", "makefile", "markdown", "php", "powershell", "python", "ruby", "rust", "scala", "scss", "sql", "squiggly", "swift", "sysl", "toml", "tsx", "typescript", "vue", "vue-directives", "vue-interpolations", "xml", "yaml"]
+        assert_eq(language_name(c), c)
+        assert(scope_for_language(c).is_some(), c)
+        assert(grammar_for_language(c).is_some(), c)
+
+    assert_eq(language_name("Java"), "java")
+    assert_eq(language_name(""), "")
+    assert(scope_for_language("cs").is_none() && scope_for_language("tf").is_none())
+end names_full
+
+@test("names: the short names reach the carried grammar, and a name no file ends in is no extension")
+names_reach()
+    assert(scope_for_language("console") == Some("source.shell"))
+    assert(scope_for_language("mjs") == Some("source.js"))
+    assert(scope_for_language("hpp") == Some("source.cpp"))
+    assert(scope_for_extension("console").is_none())
+    assert(scope_for_extension("javascript").is_none())
+    assert(scope_for_extension("kts") == Some("source.kotlin"))
+
+// ---- squiggly
+
+private squiggly() -> Highlighter = carried().highlighter("source.squiggly").expect("squiggly")
+
+private scoped(h: Highlighter, text: string, word: string) -> string
+    for line in h.tokens(text).view()
+        for t in line.view()
+            if t.text == word then return join(t.scopes.view(), " ")
+
+    panic(s"no token '${word}' in ${text}")
+
+@test("squiggly: a tag is squiggly's in an attribute's value, a style and a script")
+squiggly_injected()
+    val h = squiggly()
+
+    for text in ["<a href=\"{{ .x }}\">", "<style>\np { color: {{ .x }}; }\n</style>", "<script>\nconst a = \"{{ .x }}\";\n</script>", "<div {{ .x }}>", "{{ .x }}"]
+        assert(scoped(h, text, "x").contains("meta.embedded.squiggly variable.other.member.squiggly"), scoped(h, text, "x"))
+
+@test("squiggly: no tag is read inside a tag, a squiggly comment or an HTML comment, and the HTML is HTML's")
+squiggly_not_injected()
+    val h = squiggly()
+
+    assert_eq(scoped(h, "<!-- {{ .x }} -->", " {{ .x }} "), "source.squiggly comment.block.html")
+    assert_eq(scoped(h, "{{/* {{ .x */}}", "{{/* {{ .x */}}"), "source.squiggly comment.block.squiggly")
+    assert_eq(scoped(h, "{{ \"{{\" }}", "\"{{\""), "source.squiggly meta.embedded.squiggly string.quoted.double.squiggly")
+    assert(scoped(h, "<p class=\"a\">", "p").contains("entity.name.tag.html"))
+
+@test("squiggly: its grammar has no mistake, and on its own lacks only HTML")
+squiggly_whole()
+    val h = squiggly()
+
+    h.highlight("<style>\np { color: {{ .x }}; }\n</style>\n<script>\nconst a = {{ 1 }};\n</script>")
+    assert_eq(h.load_warnings().len(), 0)
+    assert_eq(h.mistakes_met().len(), 0)
+
+    val alone = load("squiggly")
+
+    assert_eq(alone.mistakes().len(), 0)
+    assert_eq(alone.missing_includes().len(), 1)

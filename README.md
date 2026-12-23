@@ -6,7 +6,7 @@ the tokens themselves, for a renderer of your own.
 
 ```hocon
 dependencies {
-  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.4.0" }
+  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.4.1" }
 }
 ```
 
@@ -50,12 +50,17 @@ what every one of these grammars is written and tested against (see *How it toke
 | `carried()`, `registry()`, `registry_from(supply) -> Registry` | the grammars that may include one another: this package's, none yet, or what a function answers for a scope name — see *Languages inside languages* |
 | `reg.add(grammar)`, `reg.add_json(text)`, `reg.inject(scope, into)` | add a grammar; inject one into another's text |
 | `reg.highlighter(scope, mode)`, `reg.from_json(text, mode) -> Result[Highlighter, string]` | a highlighter whose includes the registry resolves, by scope name, or over a grammar it adds |
+| `language_name(name) -> string` | the full name of the language a short name stands for, in lower case: `js` is `javascript`; a name that is no short one is answered as it is — see *The grammars* |
 | `scope_for_language(name)`, `scope_for_extension(ext) -> Option[string]` | the scope name of a grammar this package carries |
 | `grammar_for_language(name)`, `grammar_for_extension(ext)`, `grammar_for_scope(scope) -> Option[string]` | its `.tmLanguage.json` text — see *The grammars* |
 | `Token(text, scopes)` | a piece of a line and its scopes, outermost first — the grammar's scope, then one per enclosing rule and capture |
 | `category_of_scopes(scopes: []const string)` | what `h.category_of` answers for a token with that scope stack (outermost first), without building a `Token` |
 | `category(scope)`, `h.category_of(token)` | the rendering category of a scope; a token's is read from its whole scope stack: its innermost scope that has one, where a `punctuation.definition.*` scope defers to the nearest enclosing one that has one (a string's quotes are `string`, a comment's marker `comment`) |
-| `h.load_warnings() -> Buf[string]` | every pattern of the grammar that does not compile, with Oniguruma's reason (the rule holding it is left out and the rest works), and every include of a grammar nobody supplies, naming both scopes |
+| `h.mistakes() -> Buf[Mistake]` | everything wrong with the grammar, for whoever writes it; compiles every pattern — see *What is wrong with a grammar* |
+| `h.mistakes_met() -> Buf[Mistake]` | the mistakes that highlighting has run into so far; compiles nothing |
+| `h.missing_includes() -> Buf[string]` | each include of a grammar nobody supplies, naming both scopes |
+| `h.load_warnings() -> Buf[string]` | the messages of `mistakes`, followed by `missing_includes` |
+| `Mistake(scope, message)` | the scope name of the grammar it is in, and what is wrong |
 | `Classes(prefix)`, `classes()`, `Inline(theme)` | how `highlight` writes a span: `class="hl-keyword"`, or `style="color:#c678dd"` |
 | `one_dark()` … `catppuccin_mocha()` | thirteen themes: One Dark and Light, Monokai, Dracula, Solarized Dark and Light, GitHub Dark and Light, Nord, Gruvbox Dark and Light, Tokyo Night, Catppuccin Mocha |
 | `escape_html(s)` | `&`, `<`, `>` and `"` as entities |
@@ -110,12 +115,13 @@ both(html: string, css: string) -> Result[Highlighter, string]
 - **Grammars may be added in any order and include each other in a cycle**, even from their top-level
   lists, on which VS Code's tokenizer overflows its stack. A highlighter looks its
   includes up when it first tokenizes; a grammar added after that is for the highlighters that come
-  after. `load_warnings` before the first text answers for the grammars there at the time, so ask it when
-  all are added.
+  after. `mistakes` and `missing_includes` before the first text answer for the grammars there at the
+  time, so ask them when all are added.
 - **`source.css` is all of that grammar's rules, `source.css#name` one of its repository, `$self` the
   grammar the include is written in, and `$base` the grammar the text started in** — as in VS Code.
-- **An include nobody supplies is a warning naming both scopes**: `'text.html.basic' includes
-  'source.css', and no grammar supplies 'source.css'`. The rule that holds nothing else is dropped.
+- **An include nobody supplies is normal**, and `missing_includes` names it: `'text.html.basic'
+  includes 'source.css', and no grammar supplies 'source.css'`. The rule that holds nothing else is
+  dropped.
 - **Nothing is read before text needs it.** A grammar is parsed, and a rule's patterns compiled, when text
   first reaches them: a page with three languages in it costs three, whatever else is carried.
 - **A grammar added stands in for one supplied** under the same scope name, so a site's own CSS grammar
@@ -125,7 +131,38 @@ both(html: string, css: string) -> Result[Highlighter, string]
   another's text, as an extension's `injectTo` does. `L:` and `R:`, exclusions and alternatives are read
   as VS Code reads them.
 
-`from_json(text)` is a grammar on its own: what it includes from others is plain, and is in its warnings.
+`from_json(text)` is a grammar on its own: what it includes from others is plain, and is in its
+`missing_includes`.
+
+## What is wrong with a grammar
+
+Two things can be amiss, and only one is anybody's fault. **A mistake** is a pattern that does not
+compile (the rule holding it is left out and the rest of the grammar works), an include of a rule that
+is not there — `#name` not in the grammar's own repository, or `source.x#name` where `source.x` is a
+grammar there is — or a supplied text that is no grammar. **A missing include** names a grammar nobody
+supplies: a Markdown grammar names dozens of languages for its fences, and most programs have a few.
+
+- **A grammar's author asks `mistakes()`**, which compiles every pattern, used or not.
+- **A program that only uses grammars asks `mistakes_met()` after it has highlighted.** It answers what
+  the text ran into and compiles nothing, so a site pays for the languages it uses and no others.
+
+```sysl
+import sh.sysl.highlighter.from_json
+
+main()
+    val h = from_json("{ \"scopeName\": \"source.x\", \"patterns\": [ { \"match\": \"(\" } ] }").expect("a grammar")
+
+    h.highlight("text")
+
+    for m in h.mistakes_met().view()
+        println(s"${m.scope}: ${m.message}")
+```
+
+Each `Mistake` carries the scope name of the grammar it is in, which for one met through an include is
+not the highlighter's own. That is how a program reports the mistakes of its users' grammars and leaves
+out the rest: **seven of the carried grammars — bash, C, C++, GraphQL, Kotlin, Less and Swift —
+include a few rules they do not have**, as their authors publish them. VS Code passes over these in
+silence, and nothing is coloured differently for them.
 
 ## A line at a time
 
@@ -151,7 +188,7 @@ main()
 ```
 
 - **Fed every line of a text in order from `initial_state()`, it answers exactly what `tokens` does**
-  — the suite checks this over all 476 lines of the corpus.
+  — the suite checks this over all 1118 lines of the corpus.
 - **Two states are `==` when every line goes on from them alike.** An editor keeps the state after
   each line it has tokenized; after an edit it re-tokenizes from the edited line down and stops at
   the first line whose new end state equals the old one, since nothing below it can change.
@@ -240,15 +277,15 @@ tells the two apart.
 
 ## The corpus, and how it is checked
 
-`equivalence/` holds 48 pages: one or more of each language here but Avin, sysl and HOCON, the Scala suite's own
+`equivalence/` holds 49 pages: one or more of each language here but Avin, sysl and HOCON, the Scala suite's own
 inputs, two Markdown pages of nested quotes and lists, paragraph continuation, indented code,
 HTML blocks and front matter, and pages that embed the others — HTML's style and script, a Markdown fence
-of every carried language, a Vue component, PHP's and Ruby's heredocs, Literate Avin. Beside each,
+of every carried language, a Vue component, PHP's and Ruby's heredocs, Literate Avin, a squiggly template. Beside each,
 `<name>.vscode.html` is what VS Code's tokenizer — vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1 — makes of
 it with the same grammars, rendered as `Classes("hl-")` renders, and `<name>.vscode.scopes` every token's
 full scope list. `tools/vscode-oracle.js` writes them; how to run it is at its top.
 
-**All 1084 lines agree, scope for scope.** The Scala highlighter agrees on 230 of the first 476.
+**All 1118 lines agree, scope for scope.** The Scala highlighter agrees on 230 of the first 476.
 
 **The port was first made faithful and measured against the Scala highlighter itself**: over the same
 24 files it reproduced the Scala output byte for byte, all 24, once `end` back-references were left
@@ -256,7 +293,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 
 ## The tests
 
-334, all against something outside the code under test:
+353, all against something outside the code under test:
 
 | file | | |
 |---|---|---|
@@ -268,9 +305,10 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 | `registry_tests.sysl` | 26 | grammars that include one another: order, cycles, `$self` and `$base`, one rule of another grammar, lazy supply, what is missing and its warnings, states between highlighters, a list's own repository, injections and their selectors, `\z` and `\A` — the token lists confirmed against vscode-textmate — and HTML, Markdown, Vue and Literate Avin through `carried()` |
 | `while_tests.sysl` | 11 | `begin`/`while` rules against vscode-textmate: a quote in a list in a quote, a `begin`/`end` pair inside one, back-references, `\G`, an empty line, the last line, a `while` that never matches or does not compile, `whileCaptures` with `patterns`, line-at-a-time; and the dropping of a rule whose every pattern is missing |
 | `lines_tests.sysl` | 19 | `tokenize_line` against `tokens` over the whole corpus, state equality (an unchanged end, a comment opened and closed, a heredoc's `end` made from its `begin`), comments and strings spanning lines, `\A`, the byte limit (1 MB, a split character, zero, pairs and `\G` across a cut line), and what is refused |
-| `bundled_tests.sysl` | 13 | the carried grammars against the files in `grammars/`, byte for byte, every pattern compiled; names, scopes, extensions, case and absences; the scopes no carried grammar supplies |
+| `bundled_tests.sysl` | 13 | the carried grammars against the files in `grammars/`, byte for byte, every pattern compiled and the rules they include and lack listed; names, scopes, extensions, case and absences; the scopes no carried grammar supplies |
 | `markdown_hocon_tests.sysl` | 27 | the Markdown and HOCON grammars: every construct's scopes, a fence for each embedded language and its aliases, the closing rules of longer and tilde fences, indented code and paragraph continuation, HTML blocks and front matter, this repository's own `README.md` and `sysl.hocon`, and the categories |
-| `readme_tests.sysl` | 5 | this README's examples, as written here, and what they print |
+| `readme_tests.sysl` | 6 | this README's examples, as written here, and what they print |
+| `mistakes_tests.sysl` | 18 | mistakes told apart from missing grammars, all of them and those text has met, what each is filed under, language names, and squiggly's tags inside its HTML |
 | `sysl_grammar_tests.sysl` | 27 | sysl's own grammar against the sysl reference's lexical rules: nested comments, doc tags, text blocks, holes, escapes, number suffixes, `:=`, the contextual words |
 
 **No Scala test's expectation changed.** All 148 pass as written; the loading tests are stronger here,
@@ -298,9 +336,9 @@ its own pays nothing.
 | grammar | scope | other names | extensions | from | licence |
 |---|---|---|---|---|---|
 | `avin` | `source.avin` | | `avin` | the avin repository | ISC |
-| `bash` | `source.shell` | `shell`, `sh`, `zsh` | `sh`, `bash`, `zsh`, `ksh` | [better-shell-syntax](https://github.com/jeff-hykin/better-shell-syntax) | MIT |
-| `c` | `source.c` | | `c`, `h` | [better-c-syntax](https://github.com/jeff-hykin/better-c-syntax) | MIT |
-| `cpp` | `source.cpp` | `c++` | `cpp`, `cc`, `cxx`, `hpp`, `hh`, `hxx` | [better-cpp-syntax](https://github.com/jeff-hykin/better-cpp-syntax) | MIT |
+| `bash` | `source.shell` | `shell`, `sh`, `zsh`, `console` | `sh`, `bash`, `zsh`, `ksh` | [better-shell-syntax](https://github.com/jeff-hykin/better-shell-syntax) | MIT |
+| `c` | `source.c` | `h` | `c`, `h` | [better-c-syntax](https://github.com/jeff-hykin/better-c-syntax) | MIT |
+| `cpp` | `source.cpp` | `c++`, `cxx`, `cc`, `hpp` | `cpp`, `cc`, `cxx`, `hpp`, `hh`, `hxx` | [better-cpp-syntax](https://github.com/jeff-hykin/better-cpp-syntax) | MIT |
 | `css` | `source.css` | | `css` | [vscode-css](https://github.com/microsoft/vscode-css) | MIT |
 | `diff` | `source.diff` | `patch` | `diff`, `patch` | [diff.tmbundle](https://github.com/textmate/diff.tmbundle) | TextMate |
 | `dockerfile` | `source.dockerfile` | `docker` | `dockerfile` | [moby](https://github.com/moby/moby) | Apache 2.0 |
@@ -310,10 +348,10 @@ its own pays nothing.
 | `hocon` | `source.hocon` | | `hocon`, `conf` | written here | ISC |
 | `html` | `text.html.basic` | | `html`, `htm`, `xhtml` | [html.tmbundle](https://github.com/textmate/html.tmbundle) | TextMate |
 | `html-derivative` | `text.html.derivative` | | | [html.tmbundle](https://github.com/textmate/html.tmbundle) | TextMate |
-| `javascript` | `source.js` | `js`, `jsx` | `js`, `jsx`, `mjs`, `cjs` | [TypeScript-TmLanguage](https://github.com/microsoft/TypeScript-TmLanguage) | MIT |
-| `json` | `source.json` | | `json`, `jsonl` | [vscode-JSON.tmLanguage](https://github.com/microsoft/vscode-JSON.tmLanguage) | MIT |
-| `jsonc` | `source.json.comments` | | `jsonc`, `json5` | [vscode-JSON.tmLanguage](https://github.com/microsoft/vscode-JSON.tmLanguage) | MIT |
-| `kotlin` | `source.kotlin` | `kt` | `kt`, `kts` | [vscode-kotlin](https://github.com/fwcd/vscode-kotlin) | MIT |
+| `javascript` | `source.js` | `js`, `jsx`, `mjs`, `cjs` | `js`, `jsx`, `mjs`, `cjs` | [TypeScript-TmLanguage](https://github.com/microsoft/TypeScript-TmLanguage) | MIT |
+| `json` | `source.json` | `jsonl` | `json`, `jsonl` | [vscode-JSON.tmLanguage](https://github.com/microsoft/vscode-JSON.tmLanguage) | MIT |
+| `jsonc` | `source.json.comments` | `json5` | `jsonc`, `json5` | [vscode-JSON.tmLanguage](https://github.com/microsoft/vscode-JSON.tmLanguage) | MIT |
+| `kotlin` | `source.kotlin` | `kt`, `kts` | `kt`, `kts` | [vscode-kotlin](https://github.com/fwcd/vscode-kotlin) | MIT |
 | `lavin` | `text.lavin` | | `lavin` | the avin repository | ISC |
 | `less` | `source.css.less` | | `less` | [Better-Less](https://github.com/radium-v/Better-Less) | MIT |
 | `makefile` | `source.makefile` | `make` | `mk`, `mak` | [make.tmbundle](https://github.com/fadeevab/make.tmbundle) | MIT |
@@ -337,7 +375,17 @@ its own pays nothing.
 | `xml` | `text.xml` | | `xml`, `svg`, `xsd`, `xsl`, `xslt`, `plist` | [language-xml](https://github.com/atom/language-xml) | MIT |
 | `yaml` | `source.yaml` | `yml` | `yaml`, `yml` | [yaml.tmbundle](https://github.com/textmate/yaml.tmbundle) | TextMate |
 
-Names and extensions are matched in any case. **`THIRD-PARTY-NOTICES.txt` holds each project's copyright
+Names and extensions are matched in any case. **`language_name` turns a short name into the full one**,
+and knows two languages that no grammar here is for — `cs` and `c#` are `csharp`, `tf` is `terraform` —
+so that a program filing grammars of its own by language finds them by the names people write.
+
+**`squiggly`'s HTML is the HTML grammar's**, which it includes, and it injects its `{{ … }}` tags into
+it: a tag is coloured in an attribute's value, a `<style>` and a `<script>`. That needs `carried()`;
+`from_json` on its text alone leaves the HTML plain. In a fence of another language's document, such as
+Markdown's, a grammar's injections do not apply, as in VS Code, and a tag inside an HTML attribute is
+part of the string.
+
+**`THIRD-PARTY-NOTICES.txt` holds each project's copyright
 line, licence and the commit its grammar was taken from; a program that embeds the grammars distributes
 copies of them and owes those notices.** Only permissively licensed grammars are carried: Java's (EPL) and
 HashiCorp's for HCL and Terraform (MPL) are not, and a program may add them to a registry itself. The

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+{{/* The page every post is set in. */}}
+{{ define "main" -}}
+<html lang="{{ .site.language | default "en" }}">
+<head>
+  <title>{{ .page.title }} &middot; {{ .site.title }}</title>
+  <link rel="stylesheet" href="{{ relURL '/css/main.css' }}">
+  <style>
+    .post { color: {{ .site.params.colour }}; margin: {{ 2 }}px; }
+    {{ if .site.params.wide }}body { max-width: none; }{{ end }}
+  </style>
+  <script>
+    const title = "{{ .page.title }}";
+    const count = {{ len .pages }};
+  </script>
+</head>
+<body {{ with .page.class }}class="{{ . }}"{{ end }}>
+  <!-- a tag in an HTML comment is left alone: {{ .nothing }} -->
+  {{/* and so is one in a
+       squiggly comment: {{ .nothing }} */}}
+  <ul>
+    {{- range $i, $p := .pages }}
+    <li data-n='{{ $i }}'><a href="{{ $p.url }}">{{ $p.title }}</a></li>
+    {{- else }}
+    <li>{{ printf "no posts in %s" .section }}</li>
+    {{- end }}
+  </ul>
+  {{ $x = 1.5e3 }} {{ `raw {{ text` }} {{ "}}" }} {{ // a line comment
+  }}
+  {{ partial "footer" . }}
+  <p>{{ if and (ge .n 2) (not .draft) }}several{{ end }}</p>
+</body>
+</html>
+{{- end }}

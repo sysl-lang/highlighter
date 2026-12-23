@@ -23,20 +23,60 @@ struct LineTokens
     tokens: Buf[Token]
     state: LineState
 
+/** A mistake in a grammar: a pattern that does not compile, an include of a rule that a grammar there
+ * is does not have, or a supplied text that is no grammar. `scope` is the scope name of the grammar it
+ * is in — the one holding the pattern or writing the include, or the one the text was supplied for —
+ * and `message` says what is wrong.
+ */
+struct Mistake
+    scope: string
+    message: string
+
 /** A grammar ready to highlight with, and how it writes HTML. */
 struct Highlighter
     private tk: Tokenizer
     mode: RenderMode
 
-    /** What is wrong with the grammar: every pattern of it that does not compile, with Oniguruma's
-     * reason — a rule holding one is left out and the rest of the grammar still works — and every
-     * include of a grammar nobody supplies, or of a rule that grammar does not have, naming both scopes.
-     * What the text highlighted so far has met in the grammars it includes is there too.
+    /** Every mistake in the grammar, for whoever writes it: each pattern of it that does not compile,
+     * with Oniguruma's reason — the rule holding one is left out and the rest of the grammar still works
+     * — and each include of a rule that is not there, in its own repository or in that of a grammar
+     * there is. What the text highlighted so far has met in the grammars it includes is there too.
+     *
+     * An include of a grammar nobody supplies is no mistake: see `missing_includes`.
+     *
+     * **This compiles every pattern of the grammar**, used or not. `mistakes_met` compiles none.
      *
      * Until this highlighter first tokenizes, an include is looked for among the grammars its registry
      * holds at the time of the call, so ask once every grammar has been added.
      */
-    load_warnings(self) -> Buf[string] = self.tk.rules.problems()
+    mistakes(self) -> Buf[Mistake] = self.tk.rules.mistakes()
+
+    /** The mistakes that highlighting has run into so far, in this grammar and in those it includes: the
+     * patterns that were compiled for the text and did not, and the includes of rules that are not
+     * there, met on the way. It compiles and reads nothing, and is empty before the first text, so a
+     * program asks it after highlighting and pays only for what it used. A mistake in a part of a
+     * grammar that no text reached is not in it: `mistakes` finds those.
+     */
+    mistakes_met(self) -> Buf[Mistake] = self.tk.rules.met()
+
+    /** Each include in the grammar of a grammar nobody supplies, naming both scopes. It is normal:
+     * a Markdown grammar names dozens of languages for its fences, and text in one that is not supplied
+     * is left plain. Ask once every grammar has been added, as for `mistakes`.
+     */
+    missing_includes(self) -> Buf[string] = self.tk.rules.missing_includes()
+
+    /** The messages of `mistakes`, followed by `missing_includes`. */
+    load_warnings(self) -> Buf[string]
+        var out: Buf[string] = buf()
+
+        for m in self.mistakes().view()
+            out.push(m.message)
+
+        for w in self.missing_includes().view()
+            out.push(w)
+
+        out
+    end load_warnings
 
     /** `code` as HTML: each line's tokens, escaped, each inside a `<span>` naming its category where
      * it has one, and the lines joined by `"\n"`. No `<pre>` or `<code>` is written around it.

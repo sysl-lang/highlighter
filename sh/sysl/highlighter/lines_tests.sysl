@@ -89,7 +89,7 @@ lines_corpus()
         files += 1
         lines += whole.len()
 
-    assert_eq(files, 48)
+    assert_eq(files, 49)
     assert(lines > 400, s"${lines} lines")
     assert(bad.len() == 0, join(bad.view(), "\n"))
 end lines_corpus

@@ -11,13 +11,25 @@ private carried_languages() -> []string = ["avin", "bash", "c", "cpp", "css", "d
 
 @test("bundled: every carried grammar is its file in grammars/, byte for byte, and every pattern of it compiles")
 bundled_all()
+    var found: Buf[string] = buf()
+
     for lang in carried_languages()
         val text = grammar_for_language(lang).expect(lang)
 
         assert(text == grammar_text(lang), lang)
 
-        for w in from_json(text).expect(lang).load_warnings().view()
-            assert(w.contains(" includes "), s"${lang}: ${w}")
+        for m in from_json(text).expect(lang).mistakes().view()
+            assert(!m.message.starts_with("regex compile failed"), s"${lang}: ${m.message}")
+
+            val name = m.message[m.message.index_of("includes '").unwrap() + 10..<m.message.index_of("', and").unwrap()]
+
+            found.push(s"${lang}${name}")
+        end for
+    end for
+
+    // Rules these grammars include and do not have, as their authors publish them.
+    assert_eq(join(found.view(), " "), "bash#arithmetic_dollar bash#line_continuation_character c#string_context cpp#preprocessor_number_literal cpp#string_escaped_char graphql#literal-quasi-embedded graphql#graphql-object-type kotlin#type-constraint less#at-viewport swift#constraint swift#member-references")
+end bundled_all
 
 @test("bundled: the files in grammars/ are the carried grammars, and each is found by its own scope name")
 bundled_scopes()
@@ -47,8 +59,7 @@ bundled_unsupplied()
     for lang in carried_languages()
         val scope = scope_for_language(lang).expect(lang)
 
-        for w in reg.highlighter(scope).expect(lang).load_warnings().view()
-            assert(w.contains("no grammar supplies '"), s"${lang}: ${w}")
+        for w in reg.highlighter(scope).expect(lang).missing_includes().view()
 
             val name = w[w.index_of("supplies '").unwrap() + 10..<w.len - 1]
             var known = false

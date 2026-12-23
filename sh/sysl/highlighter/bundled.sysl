@@ -65,11 +65,48 @@ carried() -> Registry
     reg.inject("vue.interpolations", "text.html.vue")
     reg
 
+/** The full name of the language `name` stands for, in lower case: `js` is `javascript`, `Shell` is
+ * `bash`. A name that is not a short one is answered as it is, in lower case, whether or not this
+ * package knows the language, so a program filing grammars of its own by name can ask it of any.
+ *
+ * The short names are `js`, `jsx`, `mjs`, `cjs` (`javascript`); `ts` (`typescript`); `sh`, `zsh`,
+ * `shell`, `console` (`bash`); `yml` (`yaml`); `jsonl` (`json`); `json5` (`jsonc`); `py` (`python`);
+ * `rb` (`ruby`); `rs` (`rust`); `kt`, `kts` (`kotlin`); `h` (`c`); `c++`, `cxx`, `cc`, `hpp` (`cpp`);
+ * `cs`, `c#` (`csharp`); `tf` (`terraform`); `ps1`, `pwsh` (`powershell`); `docker` (`dockerfile`);
+ * `make` (`makefile`); `md` (`markdown`); `patch` (`diff`); and `gql` (`graphql`). This package carries
+ * no grammar for `csharp` or `terraform`.
+ */
+language_name(name: string) -> string
+    to_lower(name) match
+        "js" | "jsx" | "mjs" | "cjs" -> "javascript"
+        "ts" -> "typescript"
+        "sh" | "zsh" | "shell" | "console" -> "bash"
+        "yml" -> "yaml"
+        "jsonl" -> "json"
+        "json5" -> "jsonc"
+        "py" -> "python"
+        "rb" -> "ruby"
+        "rs" -> "rust"
+        "kt" | "kts" -> "kotlin"
+        "h" -> "c"
+        "c++" | "cxx" | "cc" | "hpp" -> "cpp"
+        "cs" | "c#" -> "csharp"
+        "tf" -> "terraform"
+        "ps1" | "pwsh" -> "powershell"
+        "docker" -> "dockerfile"
+        "make" -> "makefile"
+        "md" -> "markdown"
+        "patch" -> "diff"
+        "gql" -> "graphql"
+        n -> n
+end language_name
+
 /** The scope name of the grammar this package carries for a language name — what `Registry.highlighter`
- * takes — or `None` where it carries none. Any case, and the usual short names: `js`, `Shell`, `c++`.
+ * takes — or `None` where it carries none. Any case, and every short name `language_name` knows: `js`,
+ * `Shell`, `c++`.
  */
 scope_for_language(name: string) -> Option[string]
-    val lang = language_named(name)
+    val lang = language_name(name)
 
     for c in CARRIED
         if c.0 == lang then return Some(c.1)
@@ -88,18 +125,16 @@ grammar_for_scope(scope: string) -> Option[string]
 
     None
 
-/** The `.tmLanguage.json` text of a grammar this package carries, by language name — `avin`, `bash` (or
- * `shell`, `sh`, `zsh`), `c`, `cpp` (`c++`), `css`, `diff` (`patch`), `dockerfile` (`docker`), `fish`,
- * `go`, `graphql` (`gql`), `hocon`, `html`, `html-derivative`, `javascript` (`js`, `jsx`), `json`,
- * `jsonc`, `kotlin` (`kt`), `lavin`, `less`, `makefile` (`make`), `markdown` (`md`), `php`,
- * `powershell` (`pwsh`, `ps1`), `python` (`py`), `ruby` (`rb`), `rust` (`rs`), `scala`, `scss`, `sql`,
- * `squiggly`, `swift`, `sysl`, `toml`, `tsx`, `typescript` (`ts`), `vue`, `vue-directives`,
- * `vue-interpolations`, `xml` or `yaml` (`yml`) — in any
- * case. `None` for any other name.
+/** The `.tmLanguage.json` text of a grammar this package carries, by language name — `avin`, `bash`,
+ * `c`, `cpp`, `css`, `diff`, `dockerfile`, `fish`, `go`, `graphql`, `hocon`, `html`,
+ * `html-derivative`, `javascript`, `json`, `jsonc`, `kotlin`, `lavin`, `less`, `makefile`, `markdown`,
+ * `php`, `powershell`, `python`, `ruby`, `rust`, `scala`, `scss`, `sql`, `squiggly`, `swift`, `sysl`,
+ * `toml`, `tsx`, `typescript`, `vue`, `vue-directives`, `vue-interpolations`, `xml` or `yaml` — or a
+ * short name for one (see `language_name`), in any case. `None` for any other name.
  *
  * Handed to `from_json` it highlights that language and nothing it embeds; `carried()` has them all.
  */
-grammar_for_language(name: string) -> Option[string] = grammar_text_of(language_named(name))
+grammar_for_language(name: string) -> Option[string] = grammar_text_of(language_name(name))
 
 /** The `.tmLanguage.json` text of the grammar this package carries for a file extension, without
  * its dot and in any case — `py`, `rs`, `ts`, `yml`, `htm`, `svg`… — or `None` where it carries
@@ -154,27 +189,6 @@ private grammar_text_of(lang: string) -> Option[string]
     from_utf8(bytes).ok()
 end grammar_text_of
 
-// The language a name stands for, or the name itself in lower case.
-private language_named(name: string) -> string
-    to_lower(name) match
-        "shell" | "sh" | "zsh" -> "bash"
-        "c++" -> "cpp"
-        "patch" -> "diff"
-        "docker" -> "dockerfile"
-        "gql" -> "graphql"
-        "js" | "jsx" -> "javascript"
-        "kt" -> "kotlin"
-        "make" -> "makefile"
-        "md" -> "markdown"
-        "pwsh" | "ps1" -> "powershell"
-        "py" -> "python"
-        "rb" -> "ruby"
-        "rs" -> "rust"
-        "ts" -> "typescript"
-        "yml" -> "yaml"
-        n -> n
-end language_named
-
 // The language name an extension is filed under, or the extension itself.
 private language_of_extension(ext: string) -> string
     to_lower(ext) match
@@ -197,7 +211,7 @@ private language_of_extension(ext: string) -> string
         "svg" | "xsd" | "xsl" | "xslt" | "plist" -> "xml"
 
         // Language names, which no file ends in.
-        "javascript" | "python" | "rust" | "typescript" | "shell" | "kotlin" | "ruby" | "powershell" | "docker" | "make" | "makefile" | "html-derivative" | "vue-directives" | "vue-interpolations" | "pwsh" -> ""
+        "javascript" | "python" | "rust" | "typescript" | "shell" | "kotlin" | "ruby" | "powershell" | "docker" | "make" | "makefile" | "html-derivative" | "vue-directives" | "vue-interpolations" | "pwsh" | "console" -> ""
         e -> e
     end match
 end language_of_extension

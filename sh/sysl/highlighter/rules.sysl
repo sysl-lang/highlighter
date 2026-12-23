@@ -3,7 +3,7 @@ module sh.sysl.highlighter
 import sh.sysl.oniguruma.{Regex, Scanner, compile, describe, scanner}
 import sysl.buf.{Buf, buf}
 import sysl.container.{Map, map}
-import sysl.text.{Search, str_builder}
+import sysl.text.{Search, replace_all, str_builder}
 
 // The rules a highlighter matches with, made from its grammar's as text reaches them.
 //
@@ -102,8 +102,11 @@ private enum Target
 private[highlighter] struct Rules
     registry: Registry
     root: Grammar
-    warnings: Buf[string]
-    private own: Option[Buf[string]]
+    // The mistakes met while making rules and compiling their patterns.
+    private found: Buf[Mistake]
+
+    // The patterns of the root grammar that do not compile, once they have all been tried.
+    private own: Option[Buf[Mistake]]
 
     // The grammars added to the registry when the first text came, and the ones reached since, the root
     // first. Empty until then.
@@ -180,7 +183,7 @@ private[highlighter] struct Rules
                 self.registry.read(scope) match
                     Ok(g) -> g
                     Err(why) ->
-                        self.warn(why)
+                        self.warn(scope, why)
                         None
 
         val at = found match
@@ -209,7 +212,11 @@ private[highlighter] struct Rules
             Some(n) ->
                 find_rule(self.grammars[at], if scope.len > 0 then 0 else p.within, n) match
                     Some(rule) -> Entry(at, rule)
-                    None -> Nothing
+                    None ->
+                        val me = self.grammars[g].scope_name
+
+                        self.warn(me, no_rule(me, inc, scope, n))
+                        Nothing
             None -> Whole(at)
     end target
 
@@ -403,7 +410,7 @@ private[highlighter] struct Rules
         var singles: Buf[&Regex] = buf()
 
         for i in 0..<rules.len()
-            self.compiled(sources[i]) match
+            self.compiled(rules[i].scope, sources[i]) match
                 Some(re) ->
                     live.push(rules[i])
                     good.push(sources[i])
@@ -413,27 +420,27 @@ private[highlighter] struct Rules
         Scan(live, scanner(good.view()).ok(), singles)
     end scan
 
-    // A pattern compiled, or `None` and a warning.
-    private compiled(*self, source: string) -> Option[&Regex]
+    // A pattern of the grammar `scope` compiled, or `None` and the mistake noted.
+    private compiled(*self, scope: string, source: string) -> Option[&Regex]
         compile(source) match
             Ok(re) -> Some(re)
             Err(e) ->
-                self.warn(s"regex compile failed: ${source} — ${describe(e)}")
+                self.warn(scope, compile_failure(as_written(source), describe(e)))
                 None
 
-    /** The regex of an `end`. `first` says `\A` may hold. */
-    end_regex(*self, e: &End, first: bool) -> Option[&Regex]
+    /** The regex of an `end` of the grammar `scope`. `first` says `\A` may hold. */
+    end_regex(*self, scope: string, e: &End, first: bool) -> Option[&Regex]
         val as_written = first || !e.anchored
 
         if as_written
             if !e.first_made
-                e.first = self.compiled(e.source)
+                e.first = self.compiled(scope, e.source)
                 e.first_made = true
 
             return e.first
 
         if !e.rest_made
-            e.rest = self.compiled(without_start_anchor(e.source))
+            e.rest = self.compiled(scope, without_start_anchor(e.source))
             e.rest_made = true
 
         e.rest
@@ -472,26 +479,35 @@ private[highlighter] struct Rules
         None
     end adopt
 
-    // ---- warnings
+    // ---- mistakes
 
-    private warn(*self, w: string) = push_new(self.warnings, w)
+    private warn(*self, scope: string, message: string) = note(self.found, Mistake(scope, message))
 
-    /** Everything wrong with the grammar itself — each pattern that does not compile, each include of
-     * another grammar that resolves to nothing — and with what its text has reached in others so far.
-     */
-    problems(*self) -> Buf[string]
+    /** Those met so far: see `Highlighter.mistakes_met`. */
+    met(*self) -> Buf[Mistake]
+        var out: Buf[Mistake] = buf()
+
+        for m in self.found.view()
+            out.push(m)
+
+        out
+    end met
+
+    /** Every one in the grammar, and those met in others: see `Highlighter.mistakes`. */
+    mistakes(*self) -> Buf[Mistake]
         val ps = every_pattern(self.root)
-        var out: Buf[string] = buf()
+        val me = self.root.scope_name
+        var out: Buf[Mistake] = buf()
 
         if self.own.is_none()
-            var own: Buf[string] = buf()
+            var own: Buf[Mistake] = buf()
 
             for p in ps.view()
                 if p.include.is_some() then continue
 
                 p.match_rx match
                     Some(src) ->
-                        check(own, src)
+                        check(own, me, src)
                         continue
                     None -> ()
 
@@ -499,60 +515,97 @@ private[highlighter] struct Rules
                     Some(b) -> b
                     None -> continue
 
-                check(own, begin)
+                check(own, me, begin)
 
                 (if p.while_rx.is_some() then p.while_rx else p.end) match
-                    Some(e) -> if !has_back_references(e) then check(own, e)
+                    Some(e) -> if !has_back_references(e) then check(own, me, e)
                     None -> ()
             end for
 
             self.own = Some(own)
         end if
 
-        for w in self.own.unwrap().view()
-            push_new(out, w)
+        for m in self.own.unwrap().view()
+            note(out, m)
 
         for p in ps.view()
             p.include match
                 Some(inc) ->
-                    self.unsupplied(inc) match
-                        Some(w) -> push_new(out, w)
-                        None -> ()
+                    self.resolve(p, inc) match
+                        Wrong(m) -> note(out, m)
+                        _ -> ()
                 None -> ()
 
-        for w in self.warnings.view()
-            push_new(out, w)
+        for m in self.found.view()
+            note(out, m)
 
         out
-    end problems
+    end mistakes
 
-    // Why an include of another grammar resolves to nothing, if it does.
-    private unsupplied(*self, inc: string) -> Option[string]
+    /** See `Highlighter.missing_includes`. */
+    missing_includes(*self) -> Buf[string]
+        var out: Buf[string] = buf()
+
+        for p in every_pattern(self.root).view()
+            p.include match
+                Some(inc) ->
+                    self.resolve(p, inc) match
+                        Unsupplied(w) -> push_new(out, w)
+                        _ -> ()
+                None -> ()
+
+        out
+    end missing_includes
+
+    // What an include written in the root grammar comes to, without making any rule.
+    private resolve(*self, p: Pattern, inc: string) -> Resolved
         val (scope, name) = include_parts(inc)
         val me = self.root.scope_name
 
-        if scope.len == 0 || scope.starts_with("$") then return None
+        if scope.starts_with("$") then return Sound
 
         // Before the first text the registry may still be added to, and is read as it stands.
-        val here = if scope == me then Some(self.root) else if self.table.len() > 0 then self.added.get(scope) else self.registry.as_added().get(scope)
+        val here = if scope.len == 0 || scope == me then Some(self.root) else if self.table.len() > 0 then self.added.get(scope) else self.registry.as_added().get(scope)
 
-        if here.is_none() && !self.registry.supplies(scope) then return Some(s"'${me}' includes '${inc}', and no grammar supplies '${scope}'")
+        if here.is_none() && !self.registry.supplies(scope) then return Unsupplied(s"'${me}' includes '${inc}', and no grammar supplies '${scope}'")
 
         val n = name match
             Some(n) -> n
-            None -> return None
+            None -> return Sound
 
         val g = here match
             Some(g) -> g
             None ->
                 self.registry.read(scope) match
                     Ok(Some(g)) -> g
-                    Ok(None) -> return None
-                    Err(why) -> return Some(why)
+                    Ok(None) -> return Sound
+                    Err(why) -> return Wrong(Mistake(scope, why))
 
-        if find_rule(g, 0, n).is_some() then None else Some(s"'${me}' includes '${inc}', and the grammar '${scope}' has no '${n}' in its repository")
-    end unsupplied
+        if find_rule(g, if scope.len == 0 then p.within else 0, n).is_some() then return Sound
+
+        Wrong(Mistake(me, no_rule(me, inc, scope, n)))
+    end resolve
 end Rules
+
+private enum Resolved
+    Sound
+    Unsupplied(message: string)
+    Wrong(mistake: Mistake)
+
+// An include in the grammar `me` of a rule that is not there: `scope` is empty where it was written
+// `#name`, for the grammar's own.
+private no_rule(me: string, inc: string, scope: string, name: string) -> string
+    if scope.len == 0 then return s"'${me}' includes '${inc}', and has no '${name}' in its repository"
+
+    s"'${me}' includes '${inc}', and the grammar '${scope}' has no '${name}' in its repository"
+
+private compile_failure(source: string, why: string) -> string = s"regex compile failed: ${source} — ${why}"
+
+private note(out: Buf[Mistake], m: Mistake)
+    for x in out.view()
+        if x.scope == m.scope && x.message == m.message then return
+
+    out.push(m)
 
 /** The rules of a grammar whose includes are looked up in a registry. */
 private[highlighter] rules_of(registry: Registry, g: Grammar) -> &Rules = Rules(registry, g, buf(), None, map(), buf(), map(), buf(), buf(), map(), map(), buf(), map(), buf())
@@ -626,10 +679,10 @@ private walk_pattern(out: Buf[Pattern], p: Pattern)
             None -> ()
 end walk_pattern
 
-private check(out: Buf[string], src: string)
+private check(out: Buf[Mistake], scope: string, src: string)
     compile(end_of_text(src)) match
         Ok(_) -> ()
-        Err(e) -> out.push(s"regex compile failed: ${src} — ${describe(e)}")
+        Err(e) -> note(out, Mistake(scope, compile_failure(src, describe(e))))
 
 private push_new(out: Buf[string], w: string)
     for x in out.view()
@@ -669,12 +722,19 @@ private group_number(key: string) -> Option[usize]
     if n > 32767 then None else Some(n)
 end group_number
 
+// A pattern as its grammar writes it, from the form it is compiled in.
+private as_written(src: string) -> string = replace_all(replace_all(src, END_OF_TEXT, "\\z"), NOWHERE, "\\A")
+
+// What `\z` and a `\A` that may not hold are compiled as.
+private val END_OF_TEXT = "$(?!\\n)(?<!\\n)"
+private val NOWHERE = "\\x{FFFF}"
+
 // A pattern with every `\A` made to match nothing: `\x{FFFF}`, a noncharacter, in its place.
-private[highlighter] without_start_anchor(src: string) -> string = with_escape(src, u8('A'), "\\x{FFFF}")
+private[highlighter] without_start_anchor(src: string) -> string = with_escape(src, u8('A'), NOWHERE)
 
 // A pattern with every `\z` as vscode-textmate rewrites it, which holds at the end of a capture's text
 // and nowhere else: a line is matched with its newline, and its end is before that.
-private[highlighter] end_of_text(src: string) -> string = with_escape(src, u8('z'), "$(?!\\n)(?<!\\n)")
+private[highlighter] end_of_text(src: string) -> string = with_escape(src, u8('z'), END_OF_TEXT)
 
 // A pattern with every escape `\c` written as `to`. An escaped backslash before the letter is not one.
 private with_escape(src: string, c: u8, to: string) -> string

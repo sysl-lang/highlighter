@@ -97,3 +97,22 @@ readme_languages_inside()
     assert(mine.highlight("<style>p { color: red; }</style>") == html)
     assert(both(grammar_text("html"), "nonsense").is_err())
 end readme_languages_inside
+
+// *What is wrong with a grammar*, with each print collected rather than written.
+private readme_mistakes() -> string
+    val h = from_json("{ \"scopeName\": \"source.x\", \"patterns\": [ { \"match\": \"(\" } ] }").expect("a grammar")
+    var out: Buf[string] = buf()
+
+    h.highlight("text")
+
+    for m in h.mistakes_met().view()
+        out.push(s"${m.scope}: ${m.message}")
+
+    join(out.view(), "\n")
+end readme_mistakes
+
+@test("README: the mistakes a highlighted text ran into, each with its grammar")
+readme_mistakes_met()
+    val said = readme_mistakes()
+
+    assert(said.starts_with("source.x: regex compile failed: ( — "), said)

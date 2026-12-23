@@ -317,7 +317,7 @@ private[highlighter] struct Tokenizer
 
     // An `end` or `while` as a regex: the pair's own source, or the one its `begin` match made.
     private end_of(self, f: Frame, first: bool) -> Option[&Regex] = f.end match
-        Some(e) -> self.rules.end_regex(e, first)
+        Some(e) -> self.rules.end_regex(f.rule.scope, e, first)
         None -> None
 
     // What happens next at `pos`: the open pair's `end` (`None`), or the rule that matched, and the

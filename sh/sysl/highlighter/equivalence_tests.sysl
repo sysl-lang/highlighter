@@ -71,9 +71,9 @@ private scope_lines(h: Highlighter, text: string) -> Buf[string]
     out
 end scope_lines
 
-@test("the corpus holds 48 files")
+@test("the corpus holds 49 files")
 corpus_complete()
-    assert_eq(corpus().len(), 48)
+    assert_eq(corpus().len(), 49)
 
 @test("every corpus file renders exactly as VS Code renders it, and tokenizes scope for scope")
 corpus_agrees()
