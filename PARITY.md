@@ -1,6 +1,6 @@
 # Parity with the Scala highlighter
 
-One file, both directions. The first table maps every unit test of `/Users/ed/dev/highlighter` (`Tests.scala`, `RealWorldGrammarTests.scala`) to the sysl test that covers it; the second maps every sysl test with no Scala original to its port in the Scala repo (`Tests.scala`, which runs on JVM, JS and Native, and the JVM-only `VsCodeParityTests.scala`). A test keeps its name on the other side, so `grep -F` finds either. Audited at v0.1.2: nothing was missing on the sysl side; every row asserts the same input and the same thing, the grammar-loading rows more strictly (no pattern refused).
+One file, both directions. The first table maps every unit test of the Scala highlighter, `edadma/highlighter` (`Tests.scala`, `RealWorldGrammarTests.scala`) to the sysl test that covers it; the second maps every sysl test with no Scala original to its port in the Scala repo (`Tests.scala`, which runs on JVM, JS and Native, and the JVM-only `VsCodeParityTests.scala`). A test keeps its name on the other side, so `grep -F` finds either. Audited at v0.1.2: nothing was missing on the sysl side; every row asserts the same input and the same thing, the grammar-loading rows more strictly (no pattern refused).
 
 ## Tests.scala -> sh/sysl/highlighter/tests.sysl
 

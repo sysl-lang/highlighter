@@ -143,6 +143,29 @@ bundled_avin_tokens()
     assert_eq(h.category_of(token_of(ts, "//")), "comment")
     assert_eq(h.category_of(token_of(ts, " note")), "comment")
 
+@test("bundled: a line comment in a squiggly tag ends with the tag, or with the line")
+bundled_squiggly_comment()
+    val h = carried().highlighter("source.squiggly").expect("loads")
+
+    val plain = h.tokenize_line("{{ .x }}<b>", h.initial_state()).expect("tokenizes")
+    val html = token_of(plain.tokens, "b").scopes.join(" ")
+
+    assert(html.contains("entity.name.tag"), html)
+
+    for tag in ["{{ // note }}", "{{// note }}", "{{- .x // note -}}"]
+        val line = h.tokenize_line(tag + "<b>", h.initial_state()).expect("tokenizes")
+
+        assert(has_scope(token_of(line.tokens, "// note"), "comment.line.double-slash.squiggly"), tag)
+        assert_eq(token_of(line.tokens, "b").scopes.join(" "), html)
+
+    val first = h.tokenize_line("{{ .x // note", h.initial_state()).expect("tokenizes")
+
+    assert(has_scope(token_of(first.tokens, "// note"), "comment.line.double-slash.squiggly"))
+
+    val second = h.tokenize_line("}}<b>", first.state).expect("tokenizes")
+
+    assert_eq(token_of(second.tokens, "b").scopes.join(" "), html)
+
 @test("bundled: lavin sets prose apart and colours the program lines and an avin fence as Avin")
 bundled_lavin_tokens()
     val h = carried().highlighter("text.lavin").expect("loads")

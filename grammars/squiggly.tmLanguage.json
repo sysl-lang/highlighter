@@ -58,9 +58,9 @@
       ]
     },
     "line-comment": {
-      "comment": "Inline tag-local comment: {{ // ... }} — squiggly's TagParser routes this to a CommentAST.",
+      "comment": "Inline tag-local comment: {{ // ... }} — it ends with the tag or the line.",
       "name": "comment.line.double-slash.squiggly",
-      "match": "//.*$"
+      "match": "//.*?(?=\\s*-?\\}\\}|$)"
     },
     "string": {
       "comment": "Double-quoted string with C-style escapes.",
