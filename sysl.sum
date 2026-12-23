@@ -6,6 +6,7 @@ github.com/sysl-lang/markdown v0.4.5 sha256:6cff494aed7cc5d80250385ffacb0e1bd442
 github.com/sysl-lang/markdown v0.5.1 sha256:54835d263b0c069821363e481178b6559bbff203c6b83649333e8799f1e1c719
 github.com/sysl-lang/oniguruma v0.1.4 sha256:2552d8684933d536c851f3368dbadaa2c1ef2168d2347ae57bad00b866ea8e68
 github.com/sysl-lang/oniguruma v0.1.5 sha256:753f9bab5083efc20dfbd8db61a29ab66263793d24ab92dd11f1b9ea91f3a57e
+github.com/sysl-lang/oniguruma v0.1.6 sha256:444521d28ab7d470ab3d7fb754c656ca5d896a42c452412ba75cf067a7d894f4
 github.com/sysl-lang/parsing v0.14.1 sha256:a8da830d00560772bc997c0f58d61d22a65fdcabd66c95c685528eb241c08038
 github.com/sysl-lang/parsing v0.14.2 sha256:6a71afa1772c34482ca86d0d1af334e49f2fc19cf88356028b86b17335a42bcb
 github.com/sysl-lang/parsing v0.15.2 sha256:ffed125118d7433935c738fd1a169ea16d98623b30a6c4e25328070e561109e6
