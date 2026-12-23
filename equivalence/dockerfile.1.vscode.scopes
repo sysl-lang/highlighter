@@ -1,0 +1,9 @@
+#:comment.line.number-sign.dockerfile,punctuation.definition.comment.dockerfile |  syntax=docker/dockerfile:1:comment.line.number-sign.dockerfile
+FROM:keyword.other.special-method.dockerfile |  golang:1.22 : | AS:keyword.other.special-method.dockerfile |  build:
+ARG:keyword.other.special-method.dockerfile |  VERSION=: | "1.0":string.quoted.double.dockerfile
+WORKDIR:keyword.other.special-method.dockerfile |  /src:
+COPY:keyword.other.special-method.dockerfile |  --from=build . .:
+RUN:keyword.other.special-method.dockerfile |  go build -o /app ./... && \:
+    echo : | "done $VERSION":string.quoted.double.dockerfile
+ENTRYPOINT:keyword.other.special-method.dockerfile |  [: | "/app":string.quoted.double.dockerfile | , : | "--port":string.quoted.double.dockerfile | , : | "80":string.quoted.double.dockerfile | ]:
+ONBUILD:keyword.control.dockerfile |  : | RUN:keyword.other.special-method.dockerfile |  echo hi:

@@ -1,0 +1,10 @@
+#:comment.line.number-sign.python,punctuation.definition.comment.python |  hello:comment.line.number-sign.python
+def:meta.function.python,storage.type.function.python |  :meta.function.python | f:meta.function.python,entity.name.function.python | (:meta.function.python,meta.function.parameters.python,punctuation.definition.parameters.begin.python | ):meta.function.python,meta.function.parameters.python,punctuation.definition.parameters.end.python | ::meta.function.python,punctuation.section.function.begin.python
+    : | pass:keyword.control.flow.python
+class:meta.class.python,storage.type.class.python |  :meta.class.python | C:meta.class.python,entity.name.type.class.python | ::meta.class.python,punctuation.section.class.begin.python |  : | pass:keyword.control.flow.python
+x : | =:keyword.operator.assignment.python |  : | ":string.quoted.single.python,punctuation.definition.string.begin.python | hello:string.quoted.single.python | ":string.quoted.single.python,punctuation.definition.string.end.python
+x : | =:keyword.operator.assignment.python |  : | f:meta.fstring.python,string.interpolated.python,string.quoted.single.python,storage.type.string.python | ":meta.fstring.python,punctuation.definition.string.begin.python,string.interpolated.python,string.quoted.single.python | hello :meta.fstring.python,string.interpolated.python,string.quoted.single.python | {:meta.fstring.python,constant.character.format.placeholder.other.python | name:meta.fstring.python | }:meta.fstring.python,constant.character.format.placeholder.other.python | ":meta.fstring.python,punctuation.definition.string.end.python,string.interpolated.python,string.quoted.single.python
+x : | =:keyword.operator.assignment.python |  : | 42:constant.numeric.dec.python
+x : | =:keyword.operator.assignment.python |  : | True:constant.language.python
+import:keyword.control.import.python |  os:
+@:meta.function.decorator.python,entity.name.function.decorator.python,punctuation.definition.decorator.python | decorator:meta.function.decorator.python,entity.name.function.decorator.python

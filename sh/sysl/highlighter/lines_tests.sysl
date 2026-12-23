@@ -76,7 +76,7 @@ lines_corpus()
         if !f.ends_with(".txt") then continue
 
         val name = f[0..<f.len - 4]
-        val h = load(name[0..<name.index_of(".").unwrap()])
+        val h = corpus_highlighter(name)
         val text = read_text(s"${corpus_dir()}/${f}")
         val whole = h.tokens(text)
         val parts = by_lines(h, text).0
@@ -89,7 +89,7 @@ lines_corpus()
         files += 1
         lines += whole.len()
 
-    assert_eq(files, 26)
+    assert_eq(files, 48)
     assert(lines > 400, s"${lines} lines")
     assert(bad.len() == 0, join(bad.view(), "\n"))
 end lines_corpus

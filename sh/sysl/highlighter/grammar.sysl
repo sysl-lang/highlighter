@@ -50,10 +50,25 @@ struct Pattern
 
     // `applyEndPatternLast`: the `end` loses a tie with an inner rule rather than winning it.
     end_last: bool
+
+    // Where a `#name` this rule includes is looked up first: `0` for the grammar's own repository,
+    // `n` for `Grammar.nested[n - 1]`.
+    within: usize
 end Pattern
+
+/** The `repository` a bare list of `patterns` carries of its own: the rules written inside that list
+ * see these names, and where a name is not among them, the names around the list — `parent`, counted
+ * as `Pattern.within` is.
+ */
+struct Nested
+    parent: usize
+    rules: Map[string, Pattern]
 
 /** A whole grammar: the scope every token of the language carries first, its top-level rules, and
  * the repository `#name` includes are resolved against.
+ *
+ * `injections` are the rules it adds inside its own text wherever a scope selector holds, in the order
+ * written; `injection_selector` says where its rules go when it is injected into another grammar.
  */
 struct Grammar
     scope_name: string
@@ -61,6 +76,9 @@ struct Grammar
     file_types: Option[Buf[string]]
     patterns: Buf[Pattern]
     repository: Map[string, Pattern]
+    nested: Buf[Nested]
+    injections: Buf[(string, Pattern)]
+    injection_selector: Option[string]
 
 /** A grammar read from its JSON text, or why it is not one. */
 grammar_from_json(text: string) -> Result[Grammar, string]
@@ -70,13 +88,17 @@ grammar_from_json(text: string) -> Result[Grammar, string]
         Ok(d) -> d
         Err(d) -> return Err(d.render(src))
 
-    var dec = Decoder(0)
+    var dec = Decoder(0, 0, buf())
 
     dec.grammar(doc)
 end grammar_from_json
 
 private struct Decoder
     next: usize
+
+    // The repository the rules being read are written in, as `Pattern.within` counts them.
+    within: usize
+    nested: Buf[Nested]
 
     fresh(*self) -> usize
         val id = self.next
@@ -99,18 +121,33 @@ private struct Decoder
             Some(ps) -> ps
             None -> buf()
 
-        var repo: Map[string, Pattern] = map()
+        val repo = self.repository(doc)?
+        var injections: Buf[(string, Pattern)] = buf()
 
-        doc.get("repository") match
+        doc.get("injections") match
             Some(Json.Obj(members)) ->
                 for m in members.view()
-                    repo.put(m.key, self.pattern(m.value, s"repository.${m.key}")?)
+                    injections.push((m.key, self.pattern(m.value, s"injections.${m.key}")?))
+            Some(Json.Null) -> ()
+            Some(_) -> return Err("'injections' is not an object")
+            None -> ()
+
+        Ok(Grammar(scope, name, file_types, patterns, repo, self.nested, injections, opt_string(doc, "injectionSelector")?))
+    end grammar
+
+    repository(*self, o: Json) -> Result[Map[string, Pattern], string]
+        var out: Map[string, Pattern] = map()
+
+        o.get("repository") match
+            Some(Json.Obj(members)) ->
+                for m in members.view()
+                    out.put(m.key, self.pattern(m.value, s"repository.${m.key}")?)
             Some(Json.Null) -> ()
             Some(_) -> return Err("'repository' is not an object")
             None -> ()
 
-        Ok(Grammar(scope, name, file_types, patterns, repo))
-    end grammar
+        Ok(out)
+    end repository
 
     strings(*self, o: Json, key: string) -> Result[Option[Buf[string]], string]
         o.get(key) match
@@ -146,8 +183,28 @@ private struct Decoder
         if !o.is_object() then return Err(s"a rule in '${at}' is not an object")
 
         val id = self.fresh()
+        val match_rx = opt_string(o, "match")?
+        val begin = opt_string(o, "begin")?
+        val outside = self.within
 
-        Ok(Pattern(id, opt_string(o, "name")?, opt_string(o, "match")?, opt_string(o, "begin")?, opt_string(o, "end")?, opt_string(o, "while")?, self.captures(o, "captures")?, self.captures(o, "beginCaptures")?, self.captures(o, "endCaptures")?, self.captures(o, "whileCaptures")?, self.pattern_list(o, "patterns")?, opt_string(o, "include")?, opt_string(o, "contentName")?, end_last(o)))
+        // A `repository` counts on a bare list of `patterns` only, as in vscode-textmate.
+        if match_rx.is_none() && begin.is_none() && o.get("repository").is_some()
+            self.nested.push(Nested(outside, map()))
+            self.within = self.nested.len()
+
+            val at_index = self.within - 1
+
+            self.nested[at_index] = Nested(outside, self.repository(o)?)
+
+        val inner = self.within
+        val captures = self.captures(o, "captures")?
+        val begin_captures = self.captures(o, "beginCaptures")?
+        val end_captures = self.captures(o, "endCaptures")?
+        val while_captures = self.captures(o, "whileCaptures")?
+        val patterns = self.pattern_list(o, "patterns")?
+
+        self.within = outside
+        Ok(Pattern(id, opt_string(o, "name")?, match_rx, begin, opt_string(o, "end")?, opt_string(o, "while")?, captures, begin_captures, end_captures, while_captures, patterns, opt_string(o, "include")?, opt_string(o, "contentName")?, end_last(o), inner))
     end pattern
 
     // The lenient half: an entry that is not a capture object — or is one holding a key of the wrong

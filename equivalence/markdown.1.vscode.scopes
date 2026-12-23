@@ -31,9 +31,9 @@ outside again, a paragraph:meta.paragraph.markdown
     :markup.list.numbered.markdown | an indented code block:markup.list.numbered.markdown,meta.paragraph.markdown
     :markup.list.numbered.markdown | with two lines:markup.list.numbered.markdown,meta.paragraph.markdown
 
-<div class="note">:meta.paragraph.markdown
-  <p>An HTML block.</p>:meta.paragraph.markdown
-</div>:meta.paragraph.markdown
+<:meta.tag.structure.div.start.html,punctuation.definition.tag.begin.html | div:meta.tag.structure.div.start.html,entity.name.tag.html |  :meta.tag.structure.div.start.html | class:meta.tag.structure.div.start.html,meta.attribute.class.html,entity.other.attribute-name.html | =:meta.tag.structure.div.start.html,meta.attribute.class.html,punctuation.separator.key-value.html | ":meta.tag.structure.div.start.html,meta.attribute.class.html,string.quoted.double.html,punctuation.definition.string.begin.html | note:meta.tag.structure.div.start.html,meta.attribute.class.html,string.quoted.double.html | ":meta.tag.structure.div.start.html,meta.attribute.class.html,string.quoted.double.html,punctuation.definition.string.end.html | >:meta.tag.structure.div.start.html,punctuation.definition.tag.end.html
+  : | <:meta.tag.structure.p.start.html,punctuation.definition.tag.begin.html | p:meta.tag.structure.p.start.html,entity.name.tag.html | >:meta.tag.structure.p.start.html,punctuation.definition.tag.end.html | An HTML block.: | </:meta.tag.structure.p.end.html,punctuation.definition.tag.begin.html | p:meta.tag.structure.p.end.html,entity.name.tag.html | >:meta.tag.structure.p.end.html,punctuation.definition.tag.end.html
+</:meta.tag.structure.div.end.html,punctuation.definition.tag.begin.html | div:meta.tag.structure.div.end.html,entity.name.tag.html | >:meta.tag.structure.div.end.html,punctuation.definition.tag.end.html
 
 <!--:comment.block.html,punctuation.definition.comment.html |  a comment :comment.block.html | -->:comment.block.html,punctuation.definition.comment.html
 
@@ -47,13 +47,13 @@ outside again, a paragraph:meta.paragraph.markdown
 
 [:meta.link.reference.def.markdown,punctuation.definition.constant.markdown | r:meta.link.reference.def.markdown,constant.other.reference.link.markdown | ]:meta.link.reference.def.markdown,punctuation.definition.constant.markdown | ::meta.link.reference.def.markdown,punctuation.separator.key-value.markdown |  :meta.link.reference.def.markdown | https://example.com/ref:meta.link.reference.def.markdown,markup.underline.link.markdown |  :meta.link.reference.def.markdown | ":meta.link.reference.def.markdown,string.other.link.description.title.markdown,punctuation.definition.string.begin.markdown | Ref:meta.link.reference.def.markdown,string.other.link.description.title.markdown | ":meta.link.reference.def.markdown,string.other.link.description.title.markdown,punctuation.definition.string.end.markdown
 
-Escapes: :meta.paragraph.markdown | \*:meta.paragraph.markdown,constant.character.escape.markdown | not emphasis:meta.paragraph.markdown | \*:meta.paragraph.markdown,constant.character.escape.markdown |  and &amp; an entity.:meta.paragraph.markdown
+Escapes: :meta.paragraph.markdown | \*:meta.paragraph.markdown,constant.character.escape.markdown | not emphasis:meta.paragraph.markdown | \*:meta.paragraph.markdown,constant.character.escape.markdown |  and :meta.paragraph.markdown | &:meta.paragraph.markdown,constant.character.entity.named.amp.html,punctuation.definition.entity.html | amp:meta.paragraph.markdown,constant.character.entity.named.amp.html | ;:meta.paragraph.markdown,constant.character.entity.named.amp.html,punctuation.definition.entity.html |  an entity.:meta.paragraph.markdown
 
 	a code block indented by a tab:markup.raw.block.markdown
 
 <!--:comment.block.html,punctuation.definition.comment.html |  a comment:comment.block.html
 over two lines :comment.block.html | -->:comment.block.html,punctuation.definition.comment.html
 
-<pre>:meta.paragraph.markdown
-  preformatted:meta.paragraph.markdown
-</pre>:meta.paragraph.markdown
+<:meta.tag.structure.pre.start.html,punctuation.definition.tag.begin.html | pre:meta.tag.structure.pre.start.html,entity.name.tag.html | >:meta.tag.structure.pre.start.html,punctuation.definition.tag.end.html
+  preformatted:
+</:meta.tag.structure.pre.end.html,punctuation.definition.tag.begin.html | pre:meta.tag.structure.pre.end.html,entity.name.tag.html | >:meta.tag.structure.pre.end.html,punctuation.definition.tag.end.html

@@ -1,0 +1,6 @@
+#:comment.line.number-sign.yaml,punctuation.definition.comment.yaml |  hello:comment.line.number-sign.yaml
+key:string.unquoted.plain.out.yaml,entity.name.tag.yaml | ::punctuation.separator.key-value.mapping.yaml |  : | value:string.unquoted.plain.out.yaml
+key:string.unquoted.plain.out.yaml,entity.name.tag.yaml | ::punctuation.separator.key-value.mapping.yaml |  : | ":string.quoted.double.yaml,punctuation.definition.string.begin.yaml | value:string.quoted.double.yaml | ":string.quoted.double.yaml,punctuation.definition.string.end.yaml
+-:punctuation.definition.block.sequence.item.yaml |  : | item:string.unquoted.plain.out.yaml
+date:string.unquoted.plain.out.yaml,entity.name.tag.yaml | ::punctuation.separator.key-value.mapping.yaml |  : | 2024-03-12:string.unquoted.plain.out.yaml
+count:string.unquoted.plain.out.yaml,entity.name.tag.yaml | ::punctuation.separator.key-value.mapping.yaml |  : | -12:constant.numeric.integer.yaml

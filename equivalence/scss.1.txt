@@ -1,0 +1,20 @@
+@use "sass:math";
+$primary: #336699 !default;
+$sizes: (small: 1px, large: 2rem);
+
+@mixin rounded($r: 4px) {
+  border-radius: $r;
+}
+
+%base { margin: 0 auto; }
+
+.card {
+  @extend %base;
+  @include rounded(math.div(8px, 2));
+  color: rgba($primary, .5);
+  &:hover > a::before { content: "\201C"; }
+  @media screen and (min-width: 100px) { width: calc(100% - #{$gap}); }
+  @each $name, $v in $sizes {
+    .m-#{$name} { font: bold #{$v}/1.5 Arial, sans-serif; } // per size
+  }
+}

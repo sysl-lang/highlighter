@@ -5,15 +5,12 @@ import sysl.buf.{Buf, buf}
 import sysl.fs.{entries, read_bytes}
 import sysl.text.{Search, from_utf8, join, split}
 
-// The corpus in `equivalence/` — a page of each of the thirteen languages and the Scala suite's own
-// inputs, and two Markdown pages that exercise its `while` blocks and every embedded fence — highlighted here and by Visual Studio Code: `<name>.vscode.html` is what VS Code's
-// tokenizer (vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1) makes of `<name>.txt` with the same
-// grammar, rendered as `Classes("hl-")` renders. `tools/vscode-oracle.js` writes them.
-//
-// **Every line agrees byte for byte but two**, and those two are the one thing deliberately not
-// here: HTML's `<style>` and `<script>` bodies, which VS Code highlights by including the CSS and
-// JavaScript grammars. A grammar's includes of another grammar are not followed, so that text is
-// plain.
+// The corpus in `equivalence/` — pages of the languages this package carries, the Scala suite's own
+// inputs, and pages of HTML, Vue, Markdown and Literate Avin that embed the others — highlighted here
+// and by Visual Studio Code. `<name>.vscode.html` is what VS Code's tokenizer (vscode-textmate 9.3.2 on
+// vscode-oniguruma 2.0.1) makes of `<name>.txt` with the same grammars, rendered as `Classes("hl-")`
+// renders, and `<name>.vscode.scopes` every token's whole scope list. `tools/vscode-oracle.js` writes
+// them. **Every line agrees, scope for scope.**
 
 private corpus_dir() -> string
     val here = __FILE__
@@ -22,22 +19,6 @@ private corpus_dir() -> string
     s"${here[0..<cut]}/equivalence"
 
 private read_text(p: string) -> string = from_utf8(read_bytes(p).expect(s"${p} reads")).expect(s"${p} is UTF-8")
-
-// The 1-based lines of `name` that differ from VS Code's.
-private differing(name: string) -> Buf[usize]
-    val dir = corpus_dir()
-    val lang = name[0..<name.index_of(".").unwrap()]
-    val ours = split(load(lang).highlight(read_text(s"${dir}/${name}.txt")), "\n")
-    val theirs = split(read_text(s"${dir}/${name}.vscode.html"), "\n")
-    var out: Buf[usize] = buf()
-
-    assert_eq(ours.len, theirs.len)
-
-    for i in 0..<ours.len
-        if ours[i] != theirs[i] then out.push(i + 1)
-
-    out
-end differing
 
 private corpus() -> Buf[string]
     var out: Buf[string] = buf()
@@ -48,28 +29,23 @@ private corpus() -> Buf[string]
     out
 end corpus
 
-@test("the corpus holds 26 files, each with VS Code's rendering beside it")
-corpus_complete()
-    val names = corpus()
+/** A highlighter for a corpus file, by its name: the carried grammar of its language, among the rest. */
+private[highlighter] corpus_highlighter(name: string) -> Highlighter
+    val scope = scope_for_language(name[0..<name.index_of(".").unwrap()]).expect(name)
 
-    assert_eq(names.len(), 26)
+    carried().highlighter(scope).expect(name)
 
-    for n in names.view()
-        assert(read_bytes(s"${corpus_dir()}/${n}.vscode.html").is_ok(), n)
-end corpus_complete
-
-@test("every corpus file but html.1 renders exactly as VS Code renders it")
-corpus_agrees()
+private lines_agree(what: string, name: string, ours: []const string, file: string) -> Buf[string]
+    val theirs = split(read_text(s"${corpus_dir()}/${file}"), "\n")
     var bad: Buf[string] = buf()
 
-    for n in corpus().view()
-        if n != "html.1"
-            val d = differing(n)
+    assert_eq(ours.len, theirs.len, name)
 
-            if d.len() > 0 then bad.push(s"${n}: lines ${d}")
+    for i in 0..<ours.len
+        if ours[i] != theirs[i] then bad.push(s"${name}:${i + 1} (${what})\n  ours:   ${ours[i]}\n  theirs: ${theirs[i]}")
 
-    assert(bad.len() == 0, join(bad.view(), "; "))
-end corpus_agrees
+    bad
+end lines_agree
 
 // Each line's tokens as `tools/vscode-oracle.js` writes a `.vscode.scopes` file: `text:scopes`, the
 // grammar's own scope left out and adjacent tokens with the same scopes joined, separated by ` | `.
@@ -77,8 +53,7 @@ private scope_lines(h: Highlighter, text: string) -> Buf[string]
     var out: Buf[string] = buf()
 
     for line in h.tokens(text).view()
-        var texts: Buf[string] = buf()
-        var scs: Buf[string] = buf()
+        var parts: Buf[string] = buf()
 
         for t in line.view()
             if t.text.len == 0 then continue
@@ -88,57 +63,41 @@ private scope_lines(h: Highlighter, text: string) -> Buf[string]
             for i in 1..<t.scopes.len()
                 inner.push(t.scopes[i])
 
-            val sc = join(inner.view(), ",")
-
-            if scs.len() > 0 && scs[scs.len() - 1] == sc
-                texts[texts.len() - 1] = texts[texts.len() - 1] + t.text
-            else
-                texts.push(t.text)
-                scs.push(sc)
-
-        var parts: Buf[string] = buf()
-
-        for i in 0..<texts.len()
-            parts.push(s"${texts[i]}:${scs[i]}")
+            parts.push(s"${t.text}:${join(inner.view(), ",")}")
 
         out.push(join(parts.view(), " | "))
+    end for
 
     out
 end scope_lines
 
-@test("every Markdown corpus page tokenizes scope for scope as VS Code tokenizes it")
-corpus_markdown_scopes()
-    val h = load("markdown")
+@test("the corpus holds 48 files")
+corpus_complete()
+    assert_eq(corpus().len(), 48)
+
+@test("every corpus file renders exactly as VS Code renders it, and tokenizes scope for scope")
+corpus_agrees()
     var bad: Buf[string] = buf()
-    var pages = 0
 
     for n in corpus().view()
-        if !n.starts_with("markdown.") then continue
+        val text = read_text(s"${corpus_dir()}/${n}.txt")
+        val h = corpus_highlighter(n)
 
-        val ours = scope_lines(h, read_text(s"${corpus_dir()}/${n}.txt"))
-        val theirs = split(read_text(s"${corpus_dir()}/${n}.vscode.scopes"), "\n")
+        for b in lines_agree("html", n, split(h.highlight(text), "\n"), s"${n}.vscode.html").view()
+            bad.push(b)
 
-        assert_eq(ours.len(), theirs.len)
+        for b in lines_agree("scopes", n, scope_lines(h, text).view(), s"${n}.vscode.scopes").view()
+            bad.push(b)
 
-        for i in 0..<ours.len()
-            if ours[i] != theirs[i] then bad.push(s"${n}:${i + 1}: ${ours[i]} vs ${theirs[i]}")
-
-        pages += 1
-
-    assert_eq(pages, 2)
     assert(bad.len() == 0, join(bad.view(), "\n"))
-end corpus_markdown_scopes
+end corpus_agrees
 
-@test("html.1 differs from VS Code only in the embedded style and script bodies, which are plain")
-corpus_html_embedded()
-    val d = differing("html.1")
+@test("html.1 read on its own differs from VS Code only in the embedded style and script bodies, which are plain")
+corpus_html_alone()
+    val ours = split(load("html").highlight(read_text(s"${corpus_dir()}/html.1.txt")), "\n")
+    val d = lines_agree("html", "html.1", ours, "html.1.vscode.html")
 
     assert_eq(d.len(), 2)
-    assert_eq(d[0], 8)
-    assert_eq(d[1], 21)
-
-    val ours = split(load("html").highlight(read_text(s"${corpus_dir()}/html.1.txt")), "\n")
-
     assert_eq(ours[7], "    body { margin: 0; color: #333; }")
     assert_eq(ours[20], "    const x = 1; console.log(&quot;hi&quot;, x);")
-end corpus_html_embedded
+end corpus_html_alone

@@ -1,6 +1,6 @@
 # Parity with the Scala highlighter
 
-One file, both directions. The first table maps every unit test of `/Users/ed/dev/highlighter` (`Tests.scala`, `RealWorldGrammarTests.scala`) to the sysl test that covers it; the second maps every sysl test with no Scala original to its port in the Scala repo (`Tests.scala`, which runs on JVM, JS and Native, and the JVM-only `VsCodeParityTests.scala`). A test keeps its name on the other side, so `grep -F` finds either. Audited at v0.1.2: nothing was missing on the sysl side; every row asserts the same input and the same thing, the grammar-loading rows more strictly (no load warning at all).
+One file, both directions. The first table maps every unit test of `/Users/ed/dev/highlighter` (`Tests.scala`, `RealWorldGrammarTests.scala`) to the sysl test that covers it; the second maps every sysl test with no Scala original to its port in the Scala repo (`Tests.scala`, which runs on JVM, JS and Native, and the JVM-only `VsCodeParityTests.scala`). A test keeps its name on the other side, so `grep -F` finds either. Audited at v0.1.2: nothing was missing on the sysl side; every row asserts the same input and the same thing, the grammar-loading rows more strictly (no pattern refused).
 
 ## Tests.scala -> sh/sysl/highlighter/tests.sysl
 
@@ -214,10 +214,10 @@ The six `tests.sysl` rows below about categories (from "a string's quotes" to "c
 | tests.sysl: category_of reads the whole stack and is the category the renderer uses | Tests.scala: category_of reads the whole stack and is the category the renderer uses |
 | port_tests.sysl: category: every row of the table | Tests.scala: category: every row of the table |
 | port_tests.sysl: escape_html escapes the four and nothing else | Tests.scala: escape_html escapes the four and nothing else |
-| equivalence_tests.sysl: every corpus file but html.1 renders exactly as VS Code renders it | VsCodeParityTests.scala: every corpus file but html.1 renders exactly as VS Code renders it |
+| equivalence_tests.sysl: every corpus file renders exactly as VS Code renders it, and tokenizes scope for scope | VsCodeParityTests.scala: every corpus file but html.1 renders exactly as VS Code renders it |
 | vscode_tests.sysl: guards: a pair opening again where it already is, matching nothing, does not | Tests.scala: guards: a pair opening again where it already is, matching nothing, does not |
 | vscode_tests.sysl: guards: a pair that opens and closes at one place matching nothing stays open, and the line ends | Tests.scala: guards: a pair that opens and closes at one place matching nothing stays open, and the line ends |
-| equivalence_tests.sysl: html.1 differs from VS Code only in the embedded style and script bodies, which are plain | VsCodeParityTests.scala: html.1 differs from VS Code only in the embedded style and script bodies, which are plain |
+| equivalence_tests.sysl: html.1 read on its own differs from VS Code only in the embedded style and script bodies, which are plain | VsCodeParityTests.scala: html.1 differs from VS Code only in the embedded style and script bodies, which are plain |
 | port_tests.sysl: inline rendering writes the theme's colour for each category | Tests.scala: inline rendering writes the theme's colour for each category |
 | vscode_tests.sysl: names: $N stands for the group's text | Tests.scala: names: $N stands for the group's text |
 | vscode_tests.sysl: names: a name holding several scopes is that many scopes, the last innermost | VsCodeParityTests.scala: names: a name holding several scopes is that many scopes, the last innermost |
@@ -226,7 +226,7 @@ The six `tests.sysl` rows below about categories (from "a string's quotes" to "c
 | vscode_tests.sysl: newline: YAML's comment does not run on into the next line | VsCodeParityTests.scala: newline: YAML's comment does not run on into the next line |
 | port_tests.sysl: python: a string closes on the quote it opened with, and the code after it is code | VsCodeParityTests.scala: python: a string closes on the quote it opened with, and the code after it is code |
 | port_tests.sysl: text that is not JSON is refused, with the reader's diagnostic | Tests.scala: text that is not JSON is refused, with the reader's diagnostic |
-| equivalence_tests.sysl: the corpus holds 24 files, each with VS Code's rendering beside it | VsCodeParityTests.scala: the corpus holds 24 files, each with VS Code's rendering beside it |
+| equivalence_tests.sysl: the corpus holds 48 files | VsCodeParityTests.scala: the corpus holds 24 files, each with VS Code's rendering beside it |
 | port_tests.sysl: tokens over non-ASCII text concatenate back to each line | VsCodeParityTests.scala: tokens over non-ASCII text concatenate back to each line |
 | port_tests.sysl: two pairs open at once each close on their own text | Tests.scala: two pairs open at once each close on their own text |
 | port_tests.sysl: vscode-textmate's own rule: every backslash-digit is a reference | Tests.scala: vscode-textmate's own rule: every backslash-digit is a reference |

@@ -1,0 +1,12 @@
+<span class="hl-comment">#</span><span class="hl-comment">!/usr/bin/env fish</span>
+<span class="hl-keyword">function</span> greet --argument-names who
+    <span class="hl-function">set</span> -l msg <span class="hl-string">&quot;</span><span class="hl-string">hello </span><span class="hl-variable">$</span><span class="hl-variable">who</span><span class="hl-string">&quot;</span>
+    <span class="hl-keyword">if</span> test <span class="hl-punctuation">(</span><span class="hl-function">count</span> <span class="hl-variable">$</span><span class="hl-variable">argv</span><span class="hl-punctuation">)</span> -gt 1; <span class="hl-keyword">and</span> <span class="hl-keyword">not</span> false
+        <span class="hl-function">echo</span> <span class="hl-variable">$</span><span class="hl-variable">msg</span> <span class="hl-keyword">|</span> <span class="hl-function">string</span> upper
+    <span class="hl-keyword">else</span>
+        <span class="hl-function">printf</span> <span class="hl-string">'</span><span class="hl-string">%s\n</span><span class="hl-string">'</span> <span class="hl-variable">$</span><span class="hl-variable">msg</span><span class="hl-variable">[</span><span class="hl-variable">1</span><span class="hl-variable">]</span>
+    <span class="hl-keyword">end</span>
+<span class="hl-keyword">end</span>
+<span class="hl-keyword">for</span> f <span class="hl-keyword">in</span> <span class="hl-keyword">*</span>.txt
+    <span class="hl-function">greet</span> <span class="hl-variable">$</span><span class="hl-variable">f</span> <span class="hl-keyword">&gt;</span><span class="hl-keyword">/dev/null</span> <span class="hl-keyword">2&gt;&amp;1</span> <span class="hl-comment">#</span><span class="hl-comment"> quiet</span>
+<span class="hl-keyword">end</span>

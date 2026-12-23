@@ -1,0 +1,21 @@
+package:meta.package.kotlin,keyword.hard.package.kotlin |  :meta.package.kotlin | app.main:meta.package.kotlin,entity.name.package.kotlin
+
+import:meta.import.kotlin,keyword.soft.kotlin |  :meta.import.kotlin | kotlin.math.max:meta.import.kotlin,entity.name.package.kotlin
+
+/** A doc comment. */:comment.block.javadoc.kotlin
+@Serializable:entity.name.type.annotation.kotlin
+data:storage.modifier.other.kotlin |  : | class:keyword.hard.class.kotlin |  : | Point:entity.name.type.class.kotlin | (: | val:keyword.hard.kotlin |  x: : | Int:entity.name.type.kotlin | , : | var:keyword.hard.kotlin |  y: : | Double:entity.name.type.kotlin |  : | =:keyword.operator.assignment.kotlin |  : | 1.5:constant.numeric.decimal.kotlin | ):
+
+sealed:storage.modifier.other.kotlin |  : | interface:keyword.hard.class.kotlin |  : | Shape:entity.name.type.class.kotlin | <: | out:entity.name.type.kotlin |  : | T:entity.name.type.kotlin |  : : | Any:entity.name.type.kotlin | >:
+
+fun:keyword.hard.fun.kotlin |  <: | T:entity.name.type.kotlin | > : | List:entity.name.function.declaration.kotlin | <:keyword.operator.comparison.kotlin | T: | >:keyword.operator.comparison.kotlin | .: | second:entity.name.function.call.kotlin | (): : | T:entity.name.type.kotlin | ? : | =:keyword.operator.assignment.kotlin |  : | if:keyword.control.kotlin |  (size : | >:keyword.operator.comparison.kotlin |  : | 1:constant.numeric.decimal.kotlin | ) : | this:variable.language.this.kotlin | [: | 1:constant.numeric.decimal.kotlin | ] : | else:keyword.control.kotlin |  : | null:constant.language.null.kotlin
+
+suspend:storage.modifier.other.kotlin |  : | fun:keyword.hard.fun.kotlin |  : | main:entity.name.function.declaration.kotlin | (args: : | Array:entity.name.type.kotlin | <: | String:entity.name.type.kotlin | >) {:
+    : | val:keyword.hard.kotlin |  p : | =:keyword.operator.assignment.kotlin |  : | Point:entity.name.function.call.kotlin | (: | 0xFF:constant.numeric.hex.kotlin | , : | 2.0:constant.numeric.decimal.kotlin | ):
+    : | // interpolation:comment.line.double-slash.kotlin
+    : | println:entity.name.function.call.kotlin | (: | "p is :string.quoted.double.kotlin | ${:string.quoted.double.kotlin,meta.template.expression.kotlin,punctuation.definition.template-expression.begin | p.x :string.quoted.double.kotlin,meta.template.expression.kotlin | +:string.quoted.double.kotlin,meta.template.expression.kotlin,keyword.operator.arithmetic.kotlin |  :string.quoted.double.kotlin,meta.template.expression.kotlin | 1:string.quoted.double.kotlin,meta.template.expression.kotlin,constant.numeric.decimal.kotlin | }:string.quoted.double.kotlin,meta.template.expression.kotlin,punctuation.definition.template-expression.end |  and :string.quoted.double.kotlin | $p:string.quoted.double.kotlin,variable.string-escape.kotlin | \n:string.quoted.double.kotlin,constant.character.escape.kotlin | ":string.quoted.double.kotlin | ):
+    : | when:keyword.control.kotlin |  (p.x) {:
+        : | in:keyword.hard.kotlin |  : | 1:constant.numeric.decimal.kotlin | ..:keyword.operator.range.kotlin | 9:constant.numeric.decimal.kotlin |  : | ->:storage.type.function.arrow.kotlin |  : | return:keyword.control.kotlin
+        : | else:keyword.control.kotlin |  : | ->:storage.type.function.arrow.kotlin |  : | throw:keyword.control.kotlin |  : | IllegalStateException:entity.name.function.call.kotlin | (: | """raw :string.quoted.double.kotlin | $p:string.quoted.double.kotlin,variable.string-escape.kotlin | """:string.quoted.double.kotlin | ):
+    }:
+}:

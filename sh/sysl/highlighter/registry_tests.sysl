@@ -1,0 +1,411 @@
+module sh.sysl.highlighter
+@tests
+
+import sysl.buf.{Buf, buf}
+import sysl.text.{Search, join}
+
+// Grammars that include one another through a `Registry`. The expected tokens are vscode-textmate's.
+
+// `a` holds rules of its own, and a block of `b`; `b` a rule, a repository, and a way back.
+private val A = raw"""
+    { "scopeName": "source.a",
+      "patterns": [
+        { "match": "\\bword\\b", "name": "keyword.a" },
+        { "begin": "<b>", "end": "</b>", "name": "meta.b.a", "patterns": [ { "include": "source.b" } ] },
+        { "begin": "\\[", "end": "\\]", "name": "meta.one.a", "patterns": [ { "include": "source.b#number" } ] }
+      ] }
+    """
+
+private val B = raw"""
+    { "scopeName": "source.b",
+      "patterns": [
+        { "match": "\\bword\\b", "name": "string.b" },
+        { "include": "#number" },
+        { "begin": "\\(", "end": "\\)", "name": "meta.self.b", "patterns": [ { "include": "$self" } ] },
+        { "begin": "\\{", "end": "\\}", "name": "meta.base.b", "patterns": [ { "include": "$base" } ] },
+        { "begin": "<a>", "end": "</a>", "name": "meta.a.b", "patterns": [ { "include": "source.a" } ] }
+      ],
+      "repository": { "number": { "match": "\\d+", "name": "constant.numeric.b" } } }
+    """
+
+// A text's tokens, each as `text:scopes` without the grammar's own, the ones with no other left out.
+private dump(h: Highlighter, text: string) -> string
+    var out: Buf[string] = buf()
+
+    for line in h.tokens(text).view()
+        for t in line.view()
+            if t.scopes.len() < 2 || t.text.len == 0 then continue
+
+            var inner: Buf[string] = buf()
+
+            for i in 1..<t.scopes.len()
+                inner.push(t.scopes[i])
+
+            out.push(s"${t.text}:${join(inner.view(), ",")}")
+
+    join(out.view(), " | ")
+end dump
+
+private of_two(first: string, second: string, scope: string) -> Highlighter
+    val reg = registry()
+
+    reg.add_json(first).expect("the first loads")
+    reg.add_json(second).expect("the second loads")
+    reg.highlighter(scope).expect(scope)
+
+@test("registry: an include of a scope is that grammar's rules, whichever was added first")
+registry_order()
+    val want = "word:keyword.a | <b>:meta.b.a | word:meta.b.a,string.b |  :meta.b.a | 12:meta.b.a,constant.numeric.b | </b>:meta.b.a"
+
+    assert_eq(dump(of_two(A, B, "source.a"), "word 12 <b>word 12</b>"), want)
+    assert_eq(dump(of_two(B, A, "source.a"), "word 12 <b>word 12</b>"), want)
+
+@test("registry: a grammar added after the highlighter was made is found, up to the first text")
+registry_added_late()
+    val reg = registry()
+    val h = reg.from_json(A).expect("a")
+
+    assert_eq(h.load_warnings().len(), 2)
+    reg.add_json(B).expect("b")
+    assert_eq(h.load_warnings().len(), 0)
+    assert_eq(dump(h, "<b>word</b>"), "<b>:meta.b.a | word:meta.b.a,string.b | </b>:meta.b.a")
+
+    // What a highlighter found is settled: a new `source.b` is for the ones that come after.
+    reg.add_json("{ \"scopeName\": \"source.b\", \"patterns\": [ { \"match\": \"word\", \"name\": \"comment.b\" } ] }").expect("another b")
+    assert_eq(dump(h, "<b>word</b>"), "<b>:meta.b.a | word:meta.b.a,string.b | </b>:meta.b.a")
+    assert_eq(dump(reg.highlighter("source.a").expect("a"), "<b>word</b>"), "<b>:meta.b.a | word:meta.b.a,comment.b | </b>:meta.b.a")
+end registry_added_late
+
+@test("registry: source.b#number is the one rule of that grammar's repository")
+registry_one_rule()
+    assert_eq(dump(of_two(A, B, "source.a"), "[word 12]"), "[word :meta.one.a | 12:meta.one.a,constant.numeric.b | ]:meta.one.a")
+
+@test("registry: $self is the grammar it is written in, $base the one the text started in")
+registry_self_and_base()
+    val h = of_two(A, B, "source.a")
+
+    assert_eq(dump(h, "<b>(word)</b>"), "<b>:meta.b.a | (:meta.b.a,meta.self.b | word:meta.b.a,meta.self.b,string.b | ):meta.b.a,meta.self.b | </b>:meta.b.a")
+    assert_eq(dump(h, "<b>{word}</b>"), "<b>:meta.b.a | {:meta.b.a,meta.base.b | word:meta.b.a,meta.base.b,keyword.a | }:meta.b.a,meta.base.b | </b>:meta.b.a")
+
+    // Started in `b`, the same `$base` is `b`.
+    assert_eq(dump(of_two(A, B, "source.b"), "{word}"), "{:meta.base.b | word:meta.base.b,string.b | }:meta.base.b")
+
+@test("registry: two grammars include each other, to any depth, and the state crosses lines")
+registry_cycle()
+    val h = of_two(A, B, "source.a")
+    val want = "<b>:meta.b.a | <a>:meta.b.a,meta.a.b | word:meta.b.a,meta.a.b,keyword.a | <b>:meta.b.a,meta.a.b,meta.b.a | 1:meta.b.a,meta.a.b,meta.b.a,constant.numeric.b | </b>:meta.b.a,meta.a.b,meta.b.a | </a>:meta.b.a,meta.a.b | word:meta.b.a,string.b | </b>:meta.b.a"
+
+    assert_eq(dump(h, "<b><a>word<b>1</b></a>word</b>"), want)
+    assert_eq(dump(h, "<b>\n<a>\nword\n<b>\n1\n</b>\n</a>\nword\n</b>"), want)
+
+@test("registry: grammars whose top-level lists include each other settle")
+registry_top_cycle()
+    val x = "{ \"scopeName\": \"source.x\", \"patterns\": [ { \"include\": \"source.y\" }, { \"match\": \"x\", \"name\": \"keyword.x\" } ] }"
+    val y = "{ \"scopeName\": \"source.y\", \"patterns\": [ { \"include\": \"source.x\" }, { \"match\": \"[xy]\", \"name\": \"string.y\" } ] }"
+
+    // vscode-textmate overflows its stack on these two, so what they do is settled here:
+    // met from `x`, `y`'s rules come first, and `x`'s own list is not listed again inside itself.
+    assert_eq(dump(of_two(x, y, "source.x"), "x y"), "x:string.y | y:string.y")
+
+@test("registry: an include nobody supplies is a warning naming both scopes, once, and the rest works")
+registry_unsupplied()
+    val h = registry().from_json(A).expect("a")
+    val w = h.load_warnings()
+
+    assert_eq(w.len(), 2)
+    assert_eq(w[0], "'source.a' includes 'source.b', and no grammar supplies 'source.b'")
+    assert_eq(w[1], "'source.a' includes 'source.b#number', and no grammar supplies 'source.b'")
+
+    // The pair that holds nothing else is dropped, as VS Code drops it.
+    assert_eq(dump(h, "word <b>word</b>"), "word:keyword.a | word:keyword.a")
+    assert_eq(h.load_warnings().len(), 2)
+
+    // Read on its own, without a registry, it says the same.
+    assert_eq(from_json(A).expect("a").load_warnings()[0], w[0])
+end registry_unsupplied
+
+@test("registry: an include of a rule the other grammar does not have is a warning")
+registry_no_such_rule()
+    val h = of_two(A, "{ \"scopeName\": \"source.b\", \"patterns\": [] }", "source.a")
+    val w = h.load_warnings()
+
+    assert_eq(w.len(), 1)
+    assert_eq(w[0], "'source.a' includes 'source.b#number', and the grammar 'source.b' has no 'number' in its repository")
+
+@test("registry: a grammar including its own scope name is itself, with or without a registry")
+registry_own_scope()
+    val g = "{ \"scopeName\": \"source.o\", \"patterns\": [ { \"match\": \"k\", \"name\": \"keyword.o\" }, { \"begin\": \"\\\\(\", \"end\": \"\\\\)\", \"name\": \"meta.o\", \"patterns\": [ { \"include\": \"source.o\" } ] } ] }"
+    val h = from_json(g).expect("o")
+
+    assert_eq(h.load_warnings().len(), 0)
+    assert_eq(dump(h, "(k)"), "(:meta.o | k:meta.o,keyword.o | ):meta.o")
+
+@test("registry: a supplied grammar is asked for once, and read only when text reaches it")
+registry_lazy()
+    val asked: Buf[string] = buf()
+
+    val reg = registry_from((scope) ->
+        asked.push(scope)
+
+        if scope == "source.a" then Some(A) else if scope == "source.b" then Some("not a grammar") else None)
+
+    val h = reg.highlighter("source.a").expect("a")
+
+    // `source.b` is known to be there, and what is wrong with it is not known until text gets to it.
+    assert_eq(dump(h, "word"), "word:keyword.a")
+    assert_eq(join(asked.view(), " "), "source.a source.b")
+    dump(h, "<b>word</b>")
+    dump(h, "<b>word</b>")
+    assert_eq(join(asked.view(), " "), "source.a source.b")
+
+    var said = 0
+
+    for w in h.load_warnings().view()
+        if w.starts_with("the grammar supplied for 'source.b' is not one:") then said += 1
+
+    assert_eq(said, 1)
+    assert(reg.highlighter("source.b").is_err())
+end registry_lazy
+
+@test("registry: a grammar added takes the place of the one supplied")
+registry_added_over_supplied()
+    val reg = registry_from((scope) -> if scope == "source.b" then Some(B) else None)
+
+    reg.add_json("{ \"scopeName\": \"source.b\", \"patterns\": [ { \"match\": \"word\", \"name\": \"comment.b\" } ] }").expect("mine")
+    assert_eq(dump(reg.from_json(A).expect("a"), "<b>word</b>"), "<b>:meta.b.a | word:meta.b.a,comment.b | </b>:meta.b.a")
+
+@test("registry: a scope with no grammar has no highlighter, and the error names it")
+registry_absent()
+    registry().highlighter("source.zz") match
+        Ok(_) -> panic("a highlighter for nothing")
+        Err(e) -> assert(e.contains("'source.zz'"), e)
+
+    assert(registry().from_json("nonsense").is_err())
+    assert(registry().grammar("source.zz").expect("no text to be wrong").is_none())
+    assert_eq(of_two(A, B, "source.a").load_warnings().len(), 0)
+
+@test("registry: a rule holding only grammars that hold nothing is dropped, whoever added them")
+registry_hollow()
+    val hollow = "{ \"scopeName\": \"source.b\", \"patterns\": [ { \"include\": \"source.gone\" } ] }"
+
+    // `<b>` would hold only `source.b`, all of whose rules are missing.
+    assert_eq(dump(of_two(A, hollow, "source.a"), "<b>word</b>"), "word:keyword.a")
+
+@test("registry: a pattern that does not compile in an included grammar is reported once text meets it")
+registry_included_bad_pattern()
+    val bad = "{ \"scopeName\": \"source.b\", \"patterns\": [ { \"match\": \"(open\", \"name\": \"x.b\" }, { \"match\": \"word\", \"name\": \"string.b\" } ], \"repository\": { \"number\": { \"match\": \"1\" } } }"
+    val h = of_two(A, bad, "source.a")
+
+    assert_eq(h.load_warnings().len(), 0)
+    assert_eq(dump(h, "<b>word</b>"), "<b>:meta.b.a | word:meta.b.a,string.b | </b>:meta.b.a")
+    assert_eq(h.load_warnings().len(), 1)
+    assert(h.load_warnings()[0].contains("(open"))
+
+@test("registry: a state goes on in another highlighter over the same grammars, and not over others")
+registry_states()
+    val one = of_two(A, B, "source.a")
+    val two = of_two(B, A, "source.a")
+
+    // `two` has met other text first, so its rules were made in another order.
+    dump(two, "[1] word")
+
+    val open = one.tokenize_line("<b>(", one.initial_state()).expect("opens").state
+
+    assert(open == two.tokenize_line("<b>(", two.initial_state()).expect("opens").state)
+
+    val r = two.tokenize_line("word) word", open).expect("goes on")
+
+    assert(r.tokens[0].scopes[r.tokens[0].scopes.len() - 1] == "string.b")
+
+    // As the very first thing a highlighter does.
+    assert(of_two(A, B, "source.a").tokenize_line("word", open).is_ok())
+
+    val other = from_json("{ \"scopeName\": \"source.a\", \"patterns\": [ { \"match\": \"w\", \"name\": \"w.a\" } ] }").expect("another a")
+
+    assert(other.tokenize_line("word", open).is_err())
+end registry_states
+
+// ---- a rule's own repository
+
+@test("repository: a list's own names come before the grammar's, for the rules inside it alone")
+nested_repository()
+    val g = raw"""
+        { "scopeName": "source.n",
+          "patterns": [
+            { "begin": "<", "end": ">", "patterns": [ { "include": "#list" } ] },
+            { "include": "#item" }
+          ],
+          "repository": {
+            "item": { "match": "x", "name": "outer.n" },
+            "other": { "match": "y", "name": "other.n" },
+            "list": {
+              "patterns": [ { "include": "#item" }, { "include": "#other" } ],
+              "repository": { "item": { "match": "x", "name": "inner.n" } } }
+          } }
+        """
+
+    assert_eq(dump(from_json(g).expect("n"), "x<xy>x"), "x:outer.n | x:inner.n | y:other.n | x:outer.n")
+end nested_repository
+
+// ---- injections
+
+private inject_g(selector: string) -> string = s"""
+    { "scopeName": "source.i",
+      "patterns": [
+        { "match": "ab", "name": "ab.i" },
+        { "begin": "\\"", "end": "\\"", "name": "string.i", "patterns": [ { "match": "cd", "name": "cd.i" } ] },
+        { "begin": "/", "end": "/", "name": "comment.line.i" }
+      ],
+      "injections": { "${selector}": { "patterns": [ { "match": "a|c", "name": "in.i" } ] } } }
+    """
+
+@test("injections: a plain or R: selector loses a tie, L: wins it, and each matches where nothing else does sooner")
+injection_priority()
+    val text = "ab xa \"cd a\""
+
+    assert_eq(dump(from_json(inject_g("source.i")).expect("i"), text), "ab:ab.i | a:in.i | \":string.i | cd:string.i,cd.i |  :string.i | a:string.i,in.i | \":string.i")
+    assert_eq(dump(from_json(inject_g("R:source.i")).expect("i"), text), dump(from_json(inject_g("source.i")).expect("i"), text))
+    assert_eq(dump(from_json(inject_g("L:source.i")).expect("i"), text), "a:in.i | a:in.i | \":string.i | c:string.i,in.i | d :string.i | a:string.i,in.i | \":string.i")
+
+@test("injections: a selector's names, exclusions and alternatives are read against the scopes there")
+injection_selectors()
+    val text = "a \"a\" /a/"
+
+    assert_eq(dump(from_json(inject_g("source.i string")).expect("i"), text), "\":string.i | a:string.i,in.i | \":string.i | /a/:comment.line.i")
+    assert_eq(dump(from_json(inject_g("source.i - (string | comment.line)")).expect("i"), text), "a:in.i | \"a\":string.i | /a/:comment.line.i")
+    assert_eq(dump(from_json(inject_g("string, comment")).expect("i"), text), "\":string.i | a:string.i,in.i | \":string.i | /:comment.line.i | a:comment.line.i,in.i | /:comment.line.i")
+
+    // A name is whole segments: `str` is no `string`.
+    assert_eq(dump(from_json(inject_g("str")).expect("i"), text), "\"a\":string.i | /a/:comment.line.i")
+
+@test("injections: a grammar with an injectionSelector is injected into the language it is given to")
+injection_grammar()
+    val reg = registry()
+
+    reg.add_json("{ \"scopeName\": \"todo\", \"injectionSelector\": \"L:comment\", \"patterns\": [ { \"match\": \"TODO\", \"name\": \"keyword.todo\" } ] }").expect("todo")
+
+    val h = reg.from_json(inject_g("nowhere")).expect("i")
+
+    reg.inject("todo", "source.i")
+    assert_eq(dump(h, "TODO /TODO x/"), "/:comment.line.i | TODO:comment.line.i,keyword.todo |  x/:comment.line.i")
+
+    // Into no other language, and nothing without a selector.
+    val plain = registry()
+
+    plain.add_json("{ \"scopeName\": \"todo\", \"patterns\": [ { \"match\": \"TODO\", \"name\": \"keyword.todo\" } ] }").expect("todo")
+    plain.inject("todo", "source.i")
+    plain.inject("absent", "source.i")
+    assert_eq(dump(plain.from_json(inject_g("nowhere")).expect("i"), "/TODO/"), "/TODO/:comment.line.i")
+end injection_grammar
+
+@test("selectors: read as vscode-textmate reads them, HTML's own among them")
+selector_reading()
+    val cases: []const (string, []const string, bool) = [
+        ("text.html", ["text.html.basic"], true),
+        ("text.html", ["text.htmlx"], false),
+        ("a b", ["a.x", "z", "b"], true),
+        ("a b", ["b", "a"], false),
+        ("a - b", ["a", "b"], false),
+        ("a - b", ["a"], true),
+        ("a (b | c)", ["a", "c.d"], true),
+        ("a (b | c)", ["a"], false),
+        ("a -", ["a"], false),
+        ("-(a, b)", ["c"], true),
+        ("a-b", ["a-b"], true),
+        ("R:text.html - (comment.block, text.html meta.embedded, meta.tag.*.*.html)", ["text.html.basic", "meta.tag.any.x.html"], true),
+        ("R:text.html - (comment.block, text.html meta.embedded, meta.tag.*.*.html)", ["text.html.basic", "meta.embedded.block"], false),
+    ]
+
+    for c in cases
+        val s = selectors(c.0)
+
+        assert_eq(s.len(), 1, c.0)
+        assert(selects(s[0].1, c.1) == c.2, c.0)
+
+    val several = selectors("L:a, R:b, c")
+
+    assert_eq(several.len(), 3)
+    assert(several[0].0 == Left && several[1].0 == Right && several[2].0 == Plain)
+    assert_eq(selectors("").len(), 0)
+end selector_reading
+
+// ---- anchors
+
+@test("\\z holds at the end of a capture's text, and nowhere in a line, as vscode-textmate rewrites it")
+end_of_text_anchor()
+    val g = raw"""
+        { "scopeName": "source.z",
+          "patterns": [
+            { "match": "<(\\w+)>", "captures": { "1": { "patterns": [ { "match": "b\\z", "name": "last.z" } ] } } },
+            { "match": "c\\z", "name": "never.z" }
+          ] }
+        """
+
+    assert_eq(dump(from_json(g).expect("z"), "<bab> c"), "b:last.z")
+
+@test("\\A in an end holds only before anything on the first line was matched")
+end_start_anchor()
+    val g = raw"""
+        { "scopeName": "source.e",
+          "patterns": [ { "begin": "<", "end": "\\A|>", "name": "pair.e" } ] }
+        """
+
+    assert_eq(dump(from_json(g).expect("e"), "<a\nb>c"), "<a:pair.e | b>:pair.e")
+
+// ---- what the carried grammars do together
+
+private at(h: Highlighter, text: string, line: usize, word: string) -> Token
+    for t in h.tokens(text)[line].view()
+        if t.text == word then return t
+
+    panic(s"no token '${word}' on line ${line}: ${dump(h, text)}")
+
+private under(t: Token, scope: string)
+    for s in t.scopes.view()
+        if s == scope then return
+
+    panic(s"'${t.text}' is not under ${scope}: ${join(t.scopes.view(), " ")}")
+
+private carried_for(lang: string) -> Highlighter = carried().highlighter(scope_for_language(lang).expect(lang)).expect(lang)
+
+@test("carried: HTML colours its style and its script")
+carried_html()
+    val h = carried_for("html")
+    val text = "<style>\np { color: red; }\n</style>\n<script>\nconst x = 1;\n</script>\n<p>const</p>"
+
+    under(at(h, text, 1, "color"), "support.type.property-name.css")
+    assert_eq(h.category_of(at(h, text, 4, "const")), "keyword")
+    under(at(h, text, 4, "1"), "constant.numeric.decimal.js")
+    assert_eq(h.category_of(at(h, text, 6, "const")), "")
+
+@test("carried: Markdown colours a fence of every carried language, and one of any other as written")
+carried_markdown()
+    val h = carried_for("markdown")
+
+    under(at(h, "```js\nconst x = 1;\n```", 1, "const"), "meta.embedded.block.javascript")
+    assert_eq(h.category_of(at(h, "```js\nconst x = 1;\n```", 1, "const")), "keyword")
+    assert_eq(h.category_of(at(h, "```toml\na = 1\n```", 1, "1")), "number")
+    assert_eq(h.category_of(at(h, "```html\n<style>\np { color: red; }\n</style>\n```", 2, "color")), "type")
+    under(at(h, "```java\nclass A {}\n```", 1, "class A {}"), "markup.raw.block.markdown")
+
+@test("carried: Vue colours its template, its script and its style, each in its own language")
+carried_vue()
+    val h = carried_for("vue")
+    val text = "<template>\n<p :a=\"b + 1\">{{ c }}</p>\n</template>\n<script lang=\"ts\">\nlet x: number = 1\n</script>\n<style lang=\"scss\">\n$v: 1px;\n</style>"
+
+    under(at(h, text, 1, "p"), "entity.name.tag.html")
+    assert_eq(h.category_of(at(h, text, 1, "1")), "number")
+    under(at(h, text, 1, "c"), "variable.other.readwrite.ts")
+    under(at(h, text, 4, "number"), "support.type.primitive.ts")
+    under(at(h, text, 7, "$v"), "variable.scss")
+
+@test("carried: Literate Avin takes Avin's rules from the Avin grammar")
+carried_lavin()
+    val h = carried_for("lavin")
+
+    under(at(h, "Some words.\n\n    val n = 42", 2, "val"), "keyword.declaration.avin")
+    under(at(h, "```avin\nval n = 42\n```", 1, "42"), "constant.numeric.integer.avin")
+
+    // On its own it is its prose.
+    assert_eq(load("lavin").category_of(load("lavin").tokens("    val n = 42")[0][0]), "")
+end carried_lavin

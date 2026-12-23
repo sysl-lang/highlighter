@@ -1,0 +1,15 @@
+@import (reference) "base";
+@primary: #336699;
+@w: 10px;
+
+.rounded(@r: 4px) when (@r > 0) {
+  border-radius: @r;
+}
+
+#nav {
+  .rounded(8px);
+  color: darken(@primary, 10%);
+  width: ~"calc(100% - @{w})";
+  &:hover { background: url("x.png") no-repeat; } // hover
+  @media (min-width: 768px) { float: left !important; }
+}

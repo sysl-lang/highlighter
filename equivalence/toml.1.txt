@@ -1,0 +1,12 @@
+# a comment
+title = "TOML \u00e9"
+[owner]
+dob = 1979-05-27T07:32:00-08:00
+"quoted key" = 'literal'
+[[servers]]
+ports = [8000, 0x1F, 1_000.5, inf]
+enabled = true
+point = { x = 1, y = 2 }
+text = """
+many
+lines"""

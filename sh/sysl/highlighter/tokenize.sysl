@@ -1,8 +1,7 @@
 module sh.sysl.highlighter
 
-import sh.sysl.oniguruma.{Match, Regex, Scanner, compile, describe, scanner}
+import sh.sysl.oniguruma.{Match, Regex}
 import sysl.buf.{Buf, buf}
-import sysl.container.{Map, map}
 import sysl.text.{Search, StrBuilder, split, str_builder, to_lower, to_upper}
 
 // Cutting text into tokens, line by line, with a stack of the `begin`/`end` pairs still open
@@ -40,19 +39,11 @@ struct Token
 // One open `begin`/`end` or `begin`/`while` pair, the grammar itself at the bottom of the stack, or a
 // capture whose text is being tokenized again.
 private struct Frame
-    // The rules in force inside, and the pair's identity.
-    key: string
+    rule: &Rule
 
-    // A `begin`/`while` pair: `end`, `end_source` and `end_captures` hold its `while`, which is tried
-    // only at a line's start, and nothing inside a line closes it.
-    is_while: bool
-
-    // The `end`, and the source it was compiled from, with any `\N` already resolved — which is what
-    // tells two states apart where one rule's `end` was made from two different `begin` matches.
-    end: Option[&Regex]
-    end_source: string
-    end_captures: Option[Buf[Capture]]
-    end_last: bool
+    // The pair's `end`, or its `while`, with any `\N` already resolved — which is what tells two states
+    // apart where one rule's `end` was made from two different `begin` matches.
+    end: Option[&End]
 
     // The scopes of the pair's own delimiters, and of the text between them — the same, with the
     // `contentName` added.
@@ -105,13 +96,6 @@ impl Eq for LineState
 // A position no search starts at, for "nowhere".
 private no_pos() -> usize = ~usize(0)
 
-// The rules in force under one key, as matched: every `$self` marker expanded, and searched as one
-// scanner. `sc` is `None` only where the set would not build, and then the rules are searched one by
-// one, which answers the same.
-private[highlighter] struct Scan
-    rules: Buf[Rule]
-    sc: Option[&Scanner]
-
 // The tokens of one line as they are produced: each one runs from where the last ended.
 private struct Producer
     tokens: Buf[Token]
@@ -127,11 +111,7 @@ end Producer
 
 private[highlighter] struct Tokenizer
     scope_name: string
-    top: Buf[Rule]
-    lists: Map[string, Buf[Rule]]
-    warnings: Buf[string]
-    scans: Map[string, Scan]
-    ends: Map[string, Option[&Regex]]
+    rules: &Rules
 
     tokenize(self, text: string) -> Buf[Buf[Token]]
         var out: Buf[Buf[Token]] = buf()
@@ -147,12 +127,22 @@ private[highlighter] struct Tokenizer
 
     private[highlighter] initial(self) -> LineState = LineState(self.start(), true)
 
-    // One line's tokens and the state after it, `state` left as it was.
-    private[highlighter] next_line(self, text: string, state: LineState, limit: usize) -> (Buf[Token], LineState)
+    // One line's tokens and the state after it, `state` left as it was. `None` where `state` holds a pair
+    // of a rule the grammar does not have.
+    private[highlighter] next_line(self, text: string, state: LineState, limit: usize) -> Option[(Buf[Token], LineState)]
         val stack = state.stack()
+
+        // A state may come from another highlighter over the same grammar, whose rules are its own.
+        for i in 0..<stack.len()
+            var f = stack[i]
+
+            f.rule = self.rules.adopt(f.rule)?
+            stack[i] = f
+
         val tokens = self.line(text, stack, state.first, limit)
 
-        (tokens, LineState(stack, false))
+        Some((tokens, LineState(stack, false)))
+    end next_line
 
     // The stack a document starts under: the grammar itself, and no pair open.
     private start(self) -> Buf[Frame]
@@ -160,7 +150,7 @@ private[highlighter] struct Tokenizer
         var root: Buf[string] = buf()
 
         root.push(self.scope_name)
-        stack.push(Frame("$top", false, None, "", None, false, root, root, no_pos(), no_pos(), false))
+        stack.push(Frame(self.rules.top(), None, root, root, no_pos(), no_pos(), false))
         stack
 
     // One line's tokens, `text` holding no newline, under `stack`, which is left as the line leaves
@@ -207,16 +197,16 @@ private[highlighter] struct Tokenizer
         while i < stack.len()
             val f = stack[i]
 
-            if f.is_while
+            if f.rule.is_while
                 // A `while` that did not compile matches nothing.
-                val found = f.end match
+                val found = self.end_of(f, at_start) match
                     Some(re) -> search(re, line, pos, anchor)
                     None -> None
 
                 found match
                     Some(wm) ->
                         out.produce(line, f.content, wm.start())
-                        self.captures(line, f.content, f.end_captures, wm, bottom(stack, i + 1), at_start, out)
+                        self.captures(line, f.content, f.rule.end_captures, wm, bottom(stack, i + 1), at_start, out)
                         out.produce(line, f.content, wm.end())
                         anchor = wm.end()
 
@@ -268,7 +258,7 @@ private[highlighter] struct Tokenizer
                 None ->
                     // The pair closes.
                     out.produce(line, frame.content, m.start())
-                    self.captures(line, frame.scopes, frame.end_captures, m, stack, first, out)
+                    self.captures(line, frame.scopes, frame.rule.end_captures, m, stack, first, out)
                     out.produce(line, frame.scopes, m.end())
                     stack.pop()
                     anchor = frame.anchor
@@ -292,13 +282,14 @@ private[highlighter] struct Tokenizer
                         self.captures(line, scopes, rule.captures, m, stack, first, out)
                         out.produce(line, scopes, m.end())
 
-                        val key = rule.inner_key.unwrap()
-                        val end_source = if rule.end_refers then resolve_back_references(rule.end_source.unwrap(), m) else rule.end_source.unwrap_or("")
-                        val end = if rule.end_refers then self.end_for(end_source) else rule.end_regex
-                        val content = with_names(scopes, named(rule.content_name, m), None)
-                        val again = !advanced && reopens(stack, key, pos)
+                        val end = rule.end match
+                            Some(e) -> if rule.end_refers then Some(self.rules.end_for(resolve_back_references(e.source, m))) else Some(e)
+                            None -> None
 
-                        stack.push(Frame(key, rule.is_while, end, end_source, rule.end_captures, rule.end_last, scopes, content, pos, anchor, m.end() == line.len))
+                        val content = with_names(scopes, named(rule.content_name, m), None)
+                        val again = !advanced && reopens(stack, rule, pos)
+
+                        stack.push(Frame(rule, end, scopes, content, pos, anchor, m.end() == line.len))
                         anchor = m.end()
 
                         // The same pair opened again where it already was, matching nothing: it
@@ -324,21 +315,52 @@ private[highlighter] struct Tokenizer
                 first = false
     end run
 
-    // What happens next at `pos`: the open pair's `end` (`None`) or the rule that matched, and the
-    // match.
-    private next(self, frame: Frame, line: string, pos: usize, anchor: usize, first: bool) -> Option[(Option[Rule], Match)]
+    // An `end` or `while` as a regex: the pair's own source, or the one its `begin` match made.
+    private end_of(self, f: Frame, first: bool) -> Option[&Regex] = f.end match
+        Some(e) -> self.rules.end_regex(e, first)
+        None -> None
+
+    // What happens next at `pos`: the open pair's `end` (`None`), or the rule that matched, and the
+    // match. An injected rule goes ahead where it matches sooner, or where it matches as soon and its
+    // selector leads (`L:`) — vscode-textmate's `matchRuleOrInjections`.
+    private next(self, frame: Frame, line: string, pos: usize, anchor: usize, first: bool) -> Option[(Option[&Rule], Match)]
+        val found = self.in_force(frame, line, pos, anchor, first)
+
+        if self.rules.injections.len() == 0 then return found
+
+        // Where something matches at `pos` already, only a rule that leads can go ahead of it.
+        val taken = found match
+            Some((_, best)) -> best.start() == pos
+            None -> false
+
+        val (rule, m, leads) = self.injected(frame.content, line, pos, anchor, first, taken) match
+            Some(i) -> i
+            None -> return found
+
+        found match
+            Some((_, best)) -> if m.start() < best.start() || (leads && m.start() == best.start()) then Some((Some(rule), m)) else found
+            None -> Some((Some(rule), m))
+    end next
+
+    // The first match of the pair's `end` and of the rules in force inside it.
+    private in_force(self, frame: Frame, line: string, pos: usize, anchor: usize, first: bool) -> Option[(Option[&Rule], Match)]
         // A `while` is no `end`: it is tried at a line's start, by `whiles`.
-        val em = frame.end match
-            Some(er) -> if frame.is_while then None else search(er, line, pos, anchor)
+        val em = if frame.rule.is_while then None else self.end_of(frame, first) match
+            Some(er) -> search(er, line, pos, anchor)
             None -> None
 
-        val best = next_rule(self.scan_for(frame.key, first), line, pos, anchor)
+        // An `end` at `pos` has won already, unless it gives way.
+        em match
+            Some(e) -> if e.start() == pos && !frame.rule.end_last then return Some((None, e))
+            None -> ()
+
+        val best = next_rule(self.rules.scan_for(frame.rule, first), line, pos, anchor)
 
         em match
             Some(e) ->
                 best match
                     Some((r, bm)) ->
-                        val end_wins = if frame.end_last then e.start() < bm.start() else e.start() <= bm.start()
+                        val end_wins = if frame.rule.end_last then e.start() < bm.start() else e.start() <= bm.start()
 
                         if end_wins then Some((None, e)) else Some((Some(r), bm))
                     None -> Some((None, e))
@@ -346,23 +368,39 @@ private[highlighter] struct Tokenizer
                 best match
                     Some((r, bm)) -> Some((Some(r), bm))
                     None -> None
-    end next
+    end in_force
+
+    // The earliest match of the injections whose selector holds for `scopes`, and whether it leads: of
+    // two at one place, the one with the higher priority. `leading` asks for those that lead alone.
+    private injected(self, scopes: Buf[string], line: string, pos: usize, anchor: usize, first: bool, leading: bool) -> Option[(&Rule, Match, bool)]
+        var best: Option[(&Rule, Match, bool)] = None
+
+        for i in self.rules.injections.view()
+            if (leading && !i.leads) || !selects(i.selector, scopes.view()) then continue
+
+            next_rule(self.rules.scan_for(i.rule, first), line, pos, anchor) match
+                Some((r, m)) ->
+                    val sooner = best match
+                        Some((_, b, _)) -> m.start() < b.start()
+                        None -> true
+
+                    if sooner then best = Some((r, m, i.leads))
+                    if m.start() == pos then break
+                None -> ()
+        end for
+
+        best
+    end injected
 
     // The tokens of a match's named groups, vscode-textmate's `handleCaptures`: each group's text
     // takes its scope over the scopes of the groups around it, and a group with `patterns` has its
     // text tokenized again with those rules.
-    private captures(self, line: string, base: Buf[string], caps: Option[Buf[Capture]], m: Match, stack: Buf[Frame], first: bool, out: *Producer)
-        val cs = caps match
-            Some(cs) -> cs
-            None -> return
-
-        if cs.len() == 0 then return
-
+    private captures(self, line: string, base: Buf[string], cs: Buf[Option[Cap]], m: Match, stack: Buf[Frame], first: bool, out: *Producer)
         // The groups still open: their scopes and where they end.
         var open: Buf[(Buf[string], usize)] = buf()
 
-        for i in 0..<m.group_count()
-            val c = capture_for(cs, i) match
+        for i in 0..<(if cs.len() < m.group_count() then cs.len() else m.group_count())
+            val c = cs[i] match
                 Some(c) -> c
                 None -> continue
 
@@ -385,8 +423,8 @@ private[highlighter] struct Tokenizer
 
             out.produce(line, around, gs)
 
-            c.patterns match
-                Some(_) ->
+            c.rule match
+                Some(rule) ->
                     val scopes = with_names(base, named(c.name, m), None)
                     val content = with_names(scopes, named(c.content_name, m), None)
                     var inner: Buf[Frame] = buf()
@@ -394,7 +432,7 @@ private[highlighter] struct Tokenizer
                     for f in stack.view()
                         inner.push(f)
 
-                    inner.push(Frame(capture_key(c), false, None, "", None, false, scopes, content, gs, no_pos(), false))
+                    inner.push(Frame(rule, None, scopes, content, gs, no_pos(), false))
                     self.run(line[0..<ge], inner, gs, no_pos(), first && gs == 0, out)
                 None ->
                     named(c.name, m) match
@@ -406,110 +444,20 @@ private[highlighter] struct Tokenizer
 
             out.produce(line, top.0, top.1)
     end captures
-
-    // `\A` holds only on a document's first line, before anything there has been matched — the only
-    // place its start is the document's start. Elsewhere each `\A` is rewritten to a character no
-    // text holds, as vscode-textmate rewrites it.
-    private scan_for(self, key: string, first: bool) -> Scan
-        val cache_key = if first then key else s"${key}\u{0}not-first"
-
-        self.scans.get(cache_key) match
-            Some(s) -> return s
-            None -> ()
-
-        var rules: Buf[Rule] = buf()
-
-        if key == "$top"
-            push_live(rules, self.top)
-        else
-            self.lists.get(key) match
-                Some(inner) ->
-                    for r in inner.view()
-                        if r.is_self then push_live(rules, self.top) else rules.push(r)
-                None -> ()
-
-        var sources: Buf[string] = buf()
-
-        for r in rules.view()
-            sources.push(if first then r.source else without_start_anchor(r.source))
-
-        val sc = scanner(sources.view()) match
-            Ok(s) -> Some(s)
-            Err(_) -> None
-
-        val s = Scan(rules, sc)
-
-        self.scans.put(cache_key, s)
-        s
-    end scan_for
-
-    // The `end` of a rule whose `end` names its `begin` match's groups, from its source with each `\N`
-    // already replaced by the text group N took, escaped, as vscode-textmate does. Compiled once per
-    // distinct result.
-    private end_for(self, resolved: string) -> Option[&Regex]
-        self.ends.get(resolved) match
-            Some(r) -> return r
-            None -> ()
-
-        val r = compile(resolved) match
-            Ok(re) -> Some(re)
-            Err(e) ->
-                self.warnings.push(s"regex compile failed: ${resolved} — ${describe(e)}")
-                None
-
-        self.ends.put(resolved, r)
-        r
-    end end_for
 end Tokenizer
 
-private[highlighter] tokenizer(g: Grammar) -> Tokenizer
-    val r = resolve(g)
-
-    Tokenizer(g.scope_name, r.top, r.lists, r.warnings, map(), map())
-
-// A pattern with every `\A` made to match nothing: `\x{FFFF}`, a noncharacter, in its place.
-private[highlighter] without_start_anchor(src: string) -> string
-    if !src.contains("\\A") then return src
-
-    val b = src.bytes
-    var out = str_builder()
-    var lit: usize = 0
-    var i: usize = 0
-
-    while i + 1 < b.len
-        if b[i] == u8('\\')
-            if b[i + 1] == u8('A')
-                out.push(src[lit..<i])
-                out.push("\\x{FFFF}")
-                lit = i + 2
-
-            i += 2
-        else
-            i += 1
-
-    out.push(src[lit..])
-    out.finish()
-end without_start_anchor
-
-// Whether the pair `key` is already open at `pos` — among the pairs on top of the stack that were
+// Whether the pair `rule` is already open at `pos` — among the pairs on top of the stack that were
 // all entered there.
-private reopens(stack: Buf[Frame], key: string, pos: usize) -> bool
+private reopens(stack: Buf[Frame], rule: &Rule, pos: usize) -> bool
     var i = stack.len()
 
     while i > 0 && stack[i - 1].enter == pos
-        if stack[i - 1].key == key then return true
+        if stack[i - 1].rule === rule then return true
 
         i -= 1
 
     false
 end reopens
-
-// The capture a group number has, if any.
-private capture_for(cs: Buf[Capture], n: usize) -> Option[Capture]
-    for c in cs.view()
-        if group_number(c.key) == Some(n) then return Some(c)
-
-    None
 
 // The tokens of the first `n` bytes: a token starting at or past `n` is dropped and one running past
 // it is cut there.
@@ -542,7 +490,13 @@ private char_start(s: string, n: usize) -> usize
 // Two open pairs that go on alike from a line's start: the same rules inside, the same `end`, the
 // same scopes, and the same `\G` at the next line's start. Where each was entered is forgotten by then.
 private same_frame(a: Frame, b: Frame) -> bool
-    a.key == b.key && a.is_while == b.is_while && a.end_source == b.end_source && a.end_last == b.end_last && a.eol == b.eol && same_scopes(a.scopes, b.scopes) && same_scopes(a.content, b.content)
+    a.rule.id == b.rule.id && a.rule.scope == b.rule.scope && same_end(a.end, b.end) && a.eol == b.eol && same_scopes(a.scopes, b.scopes) && same_scopes(a.content, b.content)
+
+private same_end(a: Option[&End], b: Option[&End]) -> bool
+    (a, b) match
+        (Some(x), Some(y)) -> x === y || x.source == y.source
+        (None, None) -> true
+        _ -> false
 
 // The bottom `n` frames of `stack`, as a stack of their own.
 private bottom(stack: Buf[Frame], n: usize) -> Buf[Frame]
@@ -553,18 +507,13 @@ private bottom(stack: Buf[Frame], n: usize) -> Buf[Frame]
 
     out
 
-// Every rule of `rules` but the `$self` markers.
-private push_live(out: Buf[Rule], rules: Buf[Rule])
-    for r in rules.view()
-        if !r.is_self then out.push(r)
-
 private search(re: &Regex, line: string, pos: usize, anchor: usize) -> Option[Match]
     re.search(line, pos, anchor) match
         Ok(m) -> m
         Err(_) -> None
 
 // The earliest match of any rule in force at or after `pos`, the lower index winning a tie.
-private next_rule(scan: Scan, line: string, pos: usize, anchor: usize) -> Option[(Rule, Match)]
+private next_rule(scan: &Scan, line: string, pos: usize, anchor: usize) -> Option[(&Rule, Match)]
     scan.sc match
         Some(sc) ->
             sc.find_next(line, pos, anchor) match
@@ -574,19 +523,16 @@ private next_rule(scan: Scan, line: string, pos: usize, anchor: usize) -> Option
         None -> ()
 
     // One by one, which is what the set answers when it can build and search.
-    var best: Option[(Rule, Match)] = None
+    var best: Option[(&Rule, Match)] = None
 
-    for r in scan.rules.view()
-        r.regex match
-            Some(re) ->
-                search(re, line, pos, anchor) match
-                    Some(m) ->
-                        val better = best match
-                            Some((_, bm)) -> m.start() < bm.start()
-                            None -> true
+    for i in 0..<scan.singles.len()
+        search(scan.singles[i], line, pos, anchor) match
+            Some(m) ->
+                val better = best match
+                    Some((_, bm)) -> m.start() < bm.start()
+                    None -> true
 
-                        if better then best = Some((r, m))
-                    None -> ()
+                if better then best = Some((scan.rules[i], m))
             None -> ()
 
     best
@@ -702,22 +648,6 @@ private[highlighter] same_scopes(a: Buf[string], b: Buf[string]) -> bool
 
     true
 end same_scopes
-
-// A capture key read as a group number: digits, as the key was written.
-private group_number(key: string) -> Option[usize]
-    val b = key.bytes
-
-    if b.len == 0 then return None
-
-    var n: usize = 0
-
-    for c in b
-        if !is_digit(c) then return None
-
-        n = n * 10 + usize(c - u8('0'))
-
-    Some(n)
-end group_number
 
 // An `end` pattern with each `\N` replaced by the text group N of the `begin` match took — nothing
 // where the group took no part — with every character that means something in a pattern escaped.

@@ -1,0 +1,182 @@
+module sh.sysl.highlighter
+
+import sysl.buf.{Buf, buf}
+
+// TextMate scope selectors, which say where an injection's rules apply — the language of
+// vscode-textmate's `matcher.ts`, read exactly as it reads it.
+//
+// `R:text.html - (comment.block, text.html meta.embedded)` is a priority and an expression: names in a
+// row are scopes that must all be on the stack in that order, `-` negates the operand after it, `|` and
+// `,` inside parentheses are "or", operands in a row are "and", and a `,` outside parentheses starts
+// another selector. A name matches a scope that is it or begins with it and a `.`.
+//
+// **A character that is none of these is skipped**, so `meta.tag.*.*.html` is the three names
+// `meta.tag.`, `.` and `.html`, which no stack holds. HTML's grammar writes that, and is tested in VS
+// Code against what it does there.
+
+/** Where a selector's rules stand against the rules in force where both match at one position: `Left`
+ * (`L:`) before them, the other two after them. Between injections, `Left` goes first and `Right` last.
+ */
+private[highlighter] enum Priority
+    Left
+    Plain
+    Right
+
+private[highlighter] enum Selector
+    Names(parts: Buf[string])
+    Not(inner: &Selector)
+    All(parts: Buf[Selector])
+    Any(parts: Buf[Selector])
+
+/** The selectors a selector string holds, in order, each with its priority. */
+private[highlighter] selectors(text: string) -> Buf[(Priority, Selector)]
+    var p = Reader(words(text), 0)
+    var out: Buf[(Priority, Selector)] = buf()
+
+    while p.at < p.words.len()
+        val word = p.words[p.at]
+        var priority = Plain
+
+        if word.len == 2 && word.bytes[1] == u8(':')
+            if word == "L:" then priority = Left
+            if word == "R:" then priority = Right
+            p.at += 1
+
+        out.push((priority, p.conjunction()))
+
+        if !p.is(",") then break
+
+        p.at += 1
+    end while
+
+    out
+end selectors
+
+/** Whether a selector holds for a scope stack, outermost scope first. */
+private[highlighter] selects(s: Selector, scopes: []const string) -> bool
+    s match
+        Names(parts) ->
+            var from: usize = 0
+
+            for part in parts.view()
+                while from < scopes.len && !scope_is(scopes[from], part)
+                    from += 1
+
+                if from == scopes.len then return false
+
+                from += 1
+
+            true
+        Not(inner) -> !selects(*inner, scopes)
+        All(parts) ->
+            for part in parts.view()
+                if !selects(part, scopes) then return false
+
+            true
+        Any(parts) ->
+            for part in parts.view()
+                if selects(part, scopes) then return true
+
+            false
+end selects
+
+// `scope` is `name`, or begins with it and a dot.
+private scope_is(scope: string, name: string) -> bool
+    val s = scope.bytes
+    val n = name.bytes
+
+    if s.len < n.len || (s.len > n.len && s[n.len] != u8('.')) then return false
+
+    for i in 0..<n.len
+        if s[i] != n[i] then return false
+
+    true
+end scope_is
+
+private struct Reader
+    words: Buf[string]
+    at: usize
+
+    is(self, word: string) -> bool = self.at < self.words.len() && self.words[self.at] == word
+
+    at_name(self) -> bool = self.at < self.words.len() && name_char(self.words[self.at].bytes[0])
+
+    // One operand, or `None` where none begins here. A `-` with none after it never holds.
+    operand(*self) -> Option[Selector]
+        if self.is("-")
+            self.at += 1
+
+            return self.operand() match
+                Some(s) -> Some(Not(s))
+                None -> Some(Any(buf()))
+
+        if self.is("(")
+            self.at += 1
+
+            val inner = self.alternatives()
+
+            if self.is(")") then self.at += 1
+
+            return Some(inner)
+
+        if !self.at_name() then return None
+
+        var names: Buf[string] = buf()
+
+        while self.at_name()
+            names.push(self.words[self.at])
+            self.at += 1
+
+        Some(Names(names))
+    end operand
+
+    // Operands in a row; with none, it always holds.
+    conjunction(*self) -> Selector
+        var parts: Buf[Selector] = buf()
+
+        loop
+            self.operand() match
+                Some(s) -> parts.push(s)
+                None -> return All(parts)
+    end conjunction
+
+    alternatives(*self) -> Selector
+        var parts: Buf[Selector] = buf()
+
+        loop
+            parts.push(self.conjunction())
+
+            if !self.is("|") && !self.is(",") then return Any(parts)
+
+            while self.is("|") || self.is(",")
+                self.at += 1
+    end alternatives
+end Reader
+
+private name_char(c: u8) -> bool = (c >= u8('a') && c <= u8('z')) || (c >= u8('A') && c <= u8('Z')) || is_digit(c) || c == u8('_') || c == u8('.') || c == u8(':')
+
+// The names, priorities and operators of a selector, everything else skipped.
+private words(text: string) -> Buf[string]
+    val b = text.bytes
+    var out: Buf[string] = buf()
+    var i: usize = 0
+
+    while i < b.len
+        val c = b[i]
+        val from = i
+
+        i += 1
+
+        if (c == u8('L') || c == u8('R')) && i < b.len && b[i] == u8(':')
+            i += 1
+        else if name_char(c)
+            while i < b.len && (name_char(b[i]) || b[i] == u8('-'))
+                i += 1
+        else if c != u8(',') && c != u8('|') && c != u8('-') && c != u8('(') && c != u8(')')
+            continue
+
+        out.push(text[from..<i])
+    end while
+
+    out
+end words

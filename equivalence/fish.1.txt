@@ -1,0 +1,12 @@
+#!/usr/bin/env fish
+function greet --argument-names who
+    set -l msg "hello $who"
+    if test (count $argv) -gt 1; and not false
+        echo $msg | string upper
+    else
+        printf '%s\n' $msg[1]
+    end
+end
+for f in *.txt
+    greet $f >/dev/null 2>&1 # quiet
+end

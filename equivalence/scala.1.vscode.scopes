@@ -1,0 +1,26 @@
+package:keyword.declaration.scala |  example:
+
+import:keyword.declaration.scala |  scala: | .:punctuation.scala | collection: | .:punctuation.scala | mutable:
+
+// A line comment.:comment.line.double-slash.scala
+/* A block:comment.block.scala
+   comment. */:comment.block.scala
+object:keyword.declaration.scala |  : | Main:entity.name.type.scala | ::punctuation.scala
+  : | val:keyword.modifier.scala |  answer : | =:keyword.operator.scala |  : | 42:constant.numeric.scala
+  : | var:keyword.modifier.scala |  ratio : | =:keyword.operator.scala |  : | 3.5:constant.numeric.float.scala
+  : | private:keyword.modifier.scala |  : | val:keyword.modifier.scala |  síif : | =:keyword.operator.scala |  : | "naïve":string.quoted.double.scala
+
+  : | case:keyword.declaration.scala |  : | class:keyword.declaration.scala |  : | Point:entity.name.type.scala | (:punctuation.scala | x: | ::punctuation.scala |  : | Int:entity.name.type.scala | ,:punctuation.scala |  y: | ::punctuation.scala |  : | Int:entity.name.type.scala | )::punctuation.scala
+    : | def:keyword.modifier.scala |  : | +:keyword.operator.scala | (:punctuation.scala | o: | ::punctuation.scala |  : | Point:entity.name.type.scala | )::punctuation.scala |  : | Point:entity.name.type.scala |  : | =:keyword.operator.scala |  : | Point:entity.name.type.scala | (:punctuation.scala | x : | +:keyword.operator.scala |  o: | .:punctuation.scala | x: | ,:punctuation.scala |  y : | +:keyword.operator.scala |  o: | .:punctuation.scala | y: | ):punctuation.scala
+
+  : | def:keyword.modifier.scala |  greet: | (:punctuation.scala | name: | ::punctuation.scala |  : | String:entity.name.type.scala |  : | =:keyword.operator.scala |  : | "world":string.quoted.double.scala | )::punctuation.scala |  : | String:entity.name.type.scala |  : | =:keyword.operator.scala
+    : | if:keyword.control.scala |  name: | .:punctuation.scala | isEmpty : | then:keyword.control.scala |  : | "nobody":string.quoted.double.scala |  : | else:keyword.control.scala |  s: | "Hello, $name!":string.quoted.double.scala
+
+  : | def:keyword.modifier.scala |  main: | (:punctuation.scala | args: | ::punctuation.scala |  : | Array:entity.name.type.scala | [:punctuation.scala | String:entity.name.type.scala | ])::punctuation.scala |  : | Unit:entity.name.type.scala |  : | =:keyword.operator.scala
+    : | val:keyword.modifier.scala |  xs : | =:keyword.operator.scala |  : | List:entity.name.type.scala | (:punctuation.scala | 1:constant.numeric.scala | ,:punctuation.scala |  : | 2:constant.numeric.scala | ,:punctuation.scala |  : | 3:constant.numeric.scala | ).:punctuation.scala | map: | (:punctuation.scala | _ : | *:keyword.operator.scala |  : | 2:constant.numeric.scala | ):punctuation.scala
+    : | for:keyword.control.scala |  x : | <-:keyword.operator.scala |  xs : | do:keyword.control.scala |  println: | (:punctuation.scala | x: | ):punctuation.scala
+    : | while:keyword.control.scala |  ratio : | <:keyword.operator.scala |  : | 10:constant.numeric.scala |  : | do:keyword.control.scala |  ratio : | *=:keyword.operator.scala |  : | 2:constant.numeric.scala
+    xs : | match:keyword.control.scala
+      : | case:keyword.declaration.scala |  head : | :::keyword.operator.scala |  _ : | =>:keyword.operator.scala |  println: | (:punctuation.scala | head: | ):punctuation.scala
+      : | case:keyword.declaration.scala |  : | Nil:entity.name.type.scala |        : | =>:keyword.operator.scala |  : | ():punctuation.scala
+    : | val:keyword.modifier.scala |  realíssimo : | =:keyword.operator.scala |  : | true:constant.language.scala

@@ -1,0 +1,6 @@
+{
+  // a line comment
+  "name": "x", /* a block */
+  "list": [1, -2.5e3, true, null],
+  "nested": { "esc": "a\nb\u00e9" },
+}

@@ -1,0 +1,12 @@
+<span class="hl-comment">--</span><span class="hl-comment"> a comment</span>
+<span class="hl-keyword">CREATE</span> <span class="hl-keyword">TABLE</span> <span class="hl-function">users</span> (
+  id <span class="hl-keyword">INT</span> <span class="hl-keyword">NOT NULL</span> <span class="hl-keyword">PRIMARY KEY</span>,
+  <span class="hl-keyword">name</span> <span class="hl-keyword">VARCHAR</span>(<span class="hl-number">50</span>) <span class="hl-keyword">DEFAULT</span> <span class="hl-string">'</span><span class="hl-string">x</span><span class="hl-string">'</span>
+);
+<span class="hl-comment">/*</span><span class="hl-comment"> block </span><span class="hl-comment">*/</span>
+<span class="hl-keyword">SELECT</span> <span class="hl-variable">u</span>.<span class="hl-variable">id</span>, <span class="hl-function">COUNT</span>(<span class="hl-keyword">*</span>) <span class="hl-keyword">AS</span> n
+<span class="hl-keyword">FROM</span> users u
+<span class="hl-keyword">LEFT JOIN</span> posts p <span class="hl-keyword">ON</span> <span class="hl-variable">p</span>.<span class="hl-variable">user_id</span> <span class="hl-keyword">=</span> <span class="hl-variable">u</span>.<span class="hl-variable">id</span>
+<span class="hl-keyword">WHERE</span> <span class="hl-variable">u</span>.<span class="hl-variable">name</span> <span class="hl-keyword">LIKE</span> <span class="hl-string">N</span><span class="hl-string">'</span><span class="hl-string">%a%</span><span class="hl-string">'</span> <span class="hl-keyword">AND</span> <span class="hl-variable">u</span>.<span class="hl-variable">id</span> <span class="hl-keyword">&gt;=</span> <span class="hl-number">10</span>.<span class="hl-number">5</span>
+<span class="hl-keyword">GROUP BY</span> <span class="hl-variable">u</span>.<span class="hl-variable">id</span>
+<span class="hl-keyword">ORDER BY</span> n <span class="hl-keyword">DESC</span>;

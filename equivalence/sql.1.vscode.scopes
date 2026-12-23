@@ -1,0 +1,12 @@
+--:comment.line.double-dash.sql,punctuation.definition.comment.sql |  a comment:comment.line.double-dash.sql
+CREATE:meta.create.sql,keyword.other.create.sql |  :meta.create.sql | TABLE:meta.create.sql,keyword.other.sql |  :meta.create.sql | users:meta.create.sql,entity.name.function.sql |  (:
+  id : | INT:storage.type.sql |  : | NOT NULL:keyword.other.DDL.create.II.sql |  : | PRIMARY KEY:storage.modifier.sql | ,:
+  : | name:keyword.other.sql |  : | VARCHAR:storage.type.sql | (: | 50:constant.numeric.sql | ) : | DEFAULT:storage.modifier.sql |  : | ':string.quoted.single.sql,punctuation.definition.string.begin.sql | x:string.quoted.single.sql | ':string.quoted.single.sql,punctuation.definition.string.end.sql
+);:
+/*:comment.block,punctuation.definition.comment.sql |  block :comment.block | */:comment.block,punctuation.definition.comment.sql
+SELECT:keyword.other.DML.sql |  : | u:constant.other.database-name.sql | .: | id:constant.other.table-name.sql | , : | COUNT:support.function.aggregate.sql | (: | *:keyword.operator.star.sql | ) : | AS:keyword.other.alias.sql |  n:
+FROM:keyword.other.DML.sql |  users u:
+LEFT JOIN:keyword.other.DML.sql |  posts p : | ON:keyword.other.DDL.create.II.sql |  : | p:constant.other.database-name.sql | .: | user_id:constant.other.table-name.sql |  : | =:keyword.operator.comparison.sql |  : | u:constant.other.database-name.sql | .: | id:constant.other.table-name.sql
+WHERE:keyword.other.DML.sql |  : | u:constant.other.database-name.sql | .: | name:constant.other.table-name.sql |  : | LIKE:keyword.other.DML.sql |  : | N:string.quoted.single.sql | ':string.quoted.single.sql,punctuation.definition.string.begin.sql | %a%:string.quoted.single.sql | ':string.quoted.single.sql,punctuation.definition.string.end.sql |  : | AND:keyword.other.DML.sql |  : | u:constant.other.database-name.sql | .: | id:constant.other.table-name.sql |  : | >=:keyword.operator.comparison.sql |  : | 10:constant.numeric.sql | .: | 5:constant.numeric.sql
+GROUP BY:keyword.other.DML.sql |  : | u:constant.other.database-name.sql | .: | id:constant.other.table-name.sql
+ORDER BY:keyword.other.DML.sql |  n : | DESC:keyword.other.order.sql | ;:

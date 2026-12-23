@@ -9,11 +9,13 @@ import sysl.text.{Search, from_utf8, join, replace_all}
 // An assertion names the category a token must render as and, where it matters which token, the
 // exact text inside the span.
 
-private grammar_file(name: string) -> string
+private[highlighter] grammars_dir() -> string
     val here = __FILE__
     val cut = here.last_index_of("/sh/sysl/highlighter/").expect("this file sits under sh/sysl/highlighter")
 
-    s"${here[0..<cut]}/grammars/${name}.tmLanguage.json"
+    s"${here[0..<cut]}/grammars"
+
+private grammar_file(name: string) -> string = s"${grammars_dir()}/${name}.tmLanguage.json"
 
 private[highlighter] grammar_text(name: string) -> string = from_utf8(read_bytes(grammar_file(name)).expect(s"${name} reads")).expect(s"${name} is UTF-8")
 
@@ -41,11 +43,11 @@ private shows_on(out: string, klass: string, text: string)
 // --- loading ---
 
 // Each grammar loads, and — stronger than the Scala suite asked — not one of its patterns is
-// refused: every `end` naming its `begin`'s groups is compiled per match, not at load.
+// refused: every `end` naming its `begin`'s groups is compiled per match, not at load. What a grammar
+// includes from others is not here to be found, and is named.
 private loads_clean(name: string)
-    val h = load(name)
-
-    assert(h.load_warnings().len() == 0, s"${name}: ${join(h.load_warnings().view(), "; ")}")
+    for w in load(name).load_warnings().view()
+        assert(w.contains(" includes "), s"${name}: ${w}")
 
 @test("grammar loading: javascript")
 load_javascript() = loads_clean("javascript")
@@ -413,9 +415,12 @@ scala_number()
 
 // --- xml: Atom's grammar nests stray `end` and `name` keys inside a `captures` object ---
 
-@test("xml: grammar loads with no compile warnings despite malformed captures block")
+@test("xml: every pattern compiles despite a malformed captures block; its one include is of Java, not carried")
 xml_loads()
-    assert_eq(load("xml").load_warnings().len(), 0)
+    val w = load("xml").load_warnings()
+
+    assert_eq(w.len(), 1)
+    assert(w[0].contains("'source.java'"), w[0])
 
 @test("xml: open tag name highlights")
 xml_open_tag()

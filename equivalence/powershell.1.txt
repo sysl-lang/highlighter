@@ -1,0 +1,15 @@
+#requires -Version 7
+<# A block
+   comment #>
+param([Parameter(Mandatory)][string]$Name = "x", [int]$Count = 0x1F)
+
+function Get-Thing {
+    [CmdletBinding()]
+    param([switch]$All)
+    process {
+        Get-ChildItem -Path $env:HOME -Filter '*.txt' |
+            Where-Object { $_.Length -gt 1KB -and -not $All } |
+            ForEach-Object { "$($_.Name): $Name`n" }
+    }
+}
+if ($Count -eq 3) { throw "bad" } else { return @{ a = 1; b = $true } }

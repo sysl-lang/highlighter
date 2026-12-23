@@ -1,0 +1,130 @@
+# Every fence
+
+<div class="note">
+  <b>bold</b>
+</div>
+
+
+```c
+int main(void) { return 0; }
+```
+
+```cpp
+auto f = [](int x) { return x; };
+```
+
+```css
+a { color: red; }
+```
+
+```diff
+-old
++new
+```
+
+```dockerfile
+FROM alpine
+```
+
+```fish
+set -l x 1
+```
+
+```go
+func main() {}
+```
+
+```graphql
+query { a }
+```
+
+```html
+<p style="color: red">x</p>
+<script>var x = 1;</script>
+```
+
+```js
+const x = () => 1;
+```
+
+```jsonc
+{"a": 1} // c
+```
+
+```kotlin
+fun main() = 1
+```
+
+```less
+@a: 1px;
+```
+
+```makefile
+all: a
+```
+
+```php
+<?php echo 1;
+```
+
+```powershell
+Get-Item $x
+```
+
+```python
+def f(): pass
+```
+
+```ruby
+def f = 1
+```
+
+```rust
+fn main() {}
+```
+
+```scala
+val x = 1
+```
+
+```scss
+$a: 1px;
+```
+
+```sql
+SELECT 1
+```
+
+```squiggly
+a = 1
+```
+
+```swift
+let x = 1
+```
+
+```toml
+a = 1
+```
+
+```ts
+let x: number = 1;
+```
+
+```tsx
+const a = <b>{x}</b>;
+```
+
+```vue
+<template><p>{{ a }}</p></template>
+```
+
+```xml
+<a b="c"/>
+```
+
+```java
+class A {}
+```
+
+After, *still* Markdown.

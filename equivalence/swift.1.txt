@@ -1,0 +1,23 @@
+import Foundation
+
+/// A doc comment.
+@MainActor
+public final class Store<T: Codable>: ObservableObject where T: Hashable {
+    @Published private(set) var items: [T] = []
+
+    init?(name: String, limit: Int = 0xFF) throws {
+        guard limit > 0, let first = items.first else { return nil }
+        print("first is \(first) of \(items.count + 1)\n")
+    }
+
+    func load(_ url: URL) async throws -> [T] {
+        let raw = #"raw \n text"#
+        let n = items.map { $0.hashValue }.reduce(0, +) ?? -1
+        return try await fetch(url) /* inline */
+    }
+}
+
+infix operator <+>: AdditionPrecedence
+#if os(macOS)
+enum Side { case left, right(Int) }
+#endif

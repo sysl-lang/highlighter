@@ -1,0 +1,35 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Contracts\Thing;
+
+/**
+ * A model.
+ * @param string $name
+ */
+#[Attribute]
+final class User extends Model implements Thing
+{
+    private const LIMIT = 10;
+
+    public function __construct(private readonly ?string $name = null) {}
+
+    public function find(int $id): static|null
+    {
+        $rows = $this->db->query("SELECT name FROM users WHERE id = $id LIMIT 1");
+        // a comment
+        return match (true) { $id > self::LIMIT => null, default => new static("{$rows[0]}\n") };
+    }
+}
+
+$html = <<<HTML
+<p class="x">Hello {$name}</p>
+HTML;
+$json = <<<JSON
+{"a": [1, true]}
+JSON;
+$sql = <<<'SQL'
+SELECT * FROM t WHERE a = 'b'
+SQL;

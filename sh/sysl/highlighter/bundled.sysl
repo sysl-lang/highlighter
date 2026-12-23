@@ -6,34 +6,100 @@ import sysl.text.{from_utf8, to_lower}
 // compiling, so a program finds its grammars without a file beside it. Only the grammars a program
 // can reach are laid down.
 
-/** The `.tmLanguage.json` text of a grammar this package carries, by language name — `avin`, `bash` (or
- * `shell`, `sh`, `zsh`), `css`, `go`, `html`, `javascript` (`js`, `jsx`), `json`, `lavin` (Literate Avin, with the Avin grammar merged in), `python` (`py`),
- * `rust` (`rs`), `hocon` (`.conf` too), `markdown` (`md`; fenced blocks in avin, sysl, lavin, bash, json, yaml and hocon are coloured as those languages), `sysl`, `tsx`, `typescript` (`ts`), `xml` or `yaml` (`yml`) — in any case. `None`
- * for any other name. Hand it to `from_json`.
- */
-grammar_for_language(name: string) -> Option[string]
-    val bytes = to_lower(name) match
-        "avin" -> embed("../../../grammars/avin.tmLanguage.json")
-        "bash" | "shell" | "sh" | "zsh" -> embed("../../../grammars/bash.tmLanguage.json")
-        "css" -> embed("../../../grammars/css.tmLanguage.json")
-        "go" -> embed("../../../grammars/go.tmLanguage.json")
-        "hocon" -> embed("../../../grammars/hocon.tmLanguage.json")
-        "html" -> embed("../../../grammars/html.tmLanguage.json")
-        "javascript" | "js" | "jsx" -> embed("../../../grammars/javascript.tmLanguage.json")
-        "json" -> embed("../../../grammars/json.tmLanguage.json")
-        "lavin" -> embed("../../../grammars/lavin.tmLanguage.json")
-        "markdown" | "md" -> embed("../../../grammars/markdown.tmLanguage.json")
-        "python" | "py" -> embed("../../../grammars/python.tmLanguage.json")
-        "rust" | "rs" -> embed("../../../grammars/rust.tmLanguage.json")
-        "sysl" -> embed("../../../grammars/sysl.tmLanguage.json")
-        "tsx" -> embed("../../../grammars/tsx.tmLanguage.json")
-        "typescript" | "ts" -> embed("../../../grammars/typescript.tmLanguage.json")
-        "xml" -> embed("../../../grammars/xml.tmLanguage.json")
-        "yaml" | "yml" -> embed("../../../grammars/yaml.tmLanguage.json")
-        _ -> return None
+// Each carried grammar's language, as its file is named, and its scope name.
+private val CARRIED = [
+    ("avin", "source.avin"),
+    ("bash", "source.shell"),
+    ("c", "source.c"),
+    ("cpp", "source.cpp"),
+    ("css", "source.css"),
+    ("diff", "source.diff"),
+    ("dockerfile", "source.dockerfile"),
+    ("fish", "source.fish"),
+    ("go", "source.go"),
+    ("graphql", "source.graphql"),
+    ("hocon", "source.hocon"),
+    ("html", "text.html.basic"),
+    ("html-derivative", "text.html.derivative"),
+    ("javascript", "source.js"),
+    ("json", "source.json"),
+    ("jsonc", "source.json.comments"),
+    ("kotlin", "source.kotlin"),
+    ("lavin", "text.lavin"),
+    ("less", "source.css.less"),
+    ("makefile", "source.makefile"),
+    ("markdown", "text.html.markdown"),
+    ("php", "source.php"),
+    ("powershell", "source.powershell"),
+    ("python", "source.python"),
+    ("ruby", "source.ruby"),
+    ("rust", "source.rust"),
+    ("scala", "source.scala"),
+    ("scss", "source.css.scss"),
+    ("sql", "source.sql"),
+    ("squiggly", "source.squiggly"),
+    ("swift", "source.swift"),
+    ("sysl", "source.sysl"),
+    ("toml", "source.toml"),
+    ("tsx", "source.tsx"),
+    ("typescript", "source.ts"),
+    ("vue", "text.html.vue"),
+    ("vue-directives", "vue.directives"),
+    ("vue-interpolations", "vue.interpolations"),
+    ("xml", "text.xml"),
+    ("yaml", "source.yaml"),
+]
 
-    from_utf8(bytes).ok()
-end grammar_for_language
+/** The registry of the grammars this package carries: `carried().highlighter("text.html.basic")` colours
+ * a page's `<style>` and `<script>` with the CSS and JavaScript grammars, and Markdown's fences with
+ * every language here. Each grammar is read when text first needs it; one added to the registry takes
+ * the place of the one carried under its scope name.
+ *
+ * In a Vue component the directives and `{{ }}` of the template are coloured by two grammars injected into it,
+ * as Vue's own extension for VS Code does.
+ */
+carried() -> Registry
+    val reg = registry_from((scope) -> grammar_for_scope(scope))
+
+    reg.inject("vue.directives", "text.html.vue")
+    reg.inject("vue.interpolations", "text.html.vue")
+    reg
+
+/** The scope name of the grammar this package carries for a language name — what `Registry.highlighter`
+ * takes — or `None` where it carries none. Any case, and the usual short names: `js`, `Shell`, `c++`.
+ */
+scope_for_language(name: string) -> Option[string]
+    val lang = language_named(name)
+
+    for c in CARRIED
+        if c.0 == lang then return Some(c.1)
+
+    None
+
+/** The scope name of the grammar this package carries for a file extension, without its dot and in any
+ * case, or `None` where it carries none.
+ */
+scope_for_extension(ext: string) -> Option[string] = scope_for_language(language_of_extension(ext))
+
+/** The `.tmLanguage.json` text of the grammar this package carries with a scope name, or `None`. */
+grammar_for_scope(scope: string) -> Option[string]
+    for c in CARRIED
+        if c.1 == scope then return grammar_text_of(c.0)
+
+    None
+
+/** The `.tmLanguage.json` text of a grammar this package carries, by language name — `avin`, `bash` (or
+ * `shell`, `sh`, `zsh`), `c`, `cpp` (`c++`), `css`, `diff` (`patch`), `dockerfile` (`docker`), `fish`,
+ * `go`, `graphql` (`gql`), `hocon`, `html`, `html-derivative`, `javascript` (`js`, `jsx`), `json`,
+ * `jsonc`, `kotlin` (`kt`), `lavin`, `less`, `makefile` (`make`), `markdown` (`md`), `php`,
+ * `powershell` (`pwsh`, `ps1`), `python` (`py`), `ruby` (`rb`), `rust` (`rs`), `scala`, `scss`, `sql`,
+ * `squiggly`, `swift`, `sysl`, `toml`, `tsx`, `typescript` (`ts`), `vue`, `vue-directives`,
+ * `vue-interpolations`, `xml` or `yaml` (`yml`) — in any
+ * case. `None` for any other name.
+ *
+ * Handed to `from_json` it highlights that language and nothing it embeds; `carried()` has them all.
+ */
+grammar_for_language(name: string) -> Option[string] = grammar_text_of(language_named(name))
 
 /** The `.tmLanguage.json` text of the grammar this package carries for a file extension, without
  * its dot and in any case — `py`, `rs`, `ts`, `yml`, `htm`, `svg`… — or `None` where it carries
@@ -41,19 +107,97 @@ end grammar_for_language
  */
 grammar_for_extension(ext: string) -> Option[string] = grammar_for_language(language_of_extension(ext))
 
+private grammar_text_of(lang: string) -> Option[string]
+    val bytes = lang match
+        "avin" -> embed("../../../grammars/avin.tmLanguage.json")
+        "bash" -> embed("../../../grammars/bash.tmLanguage.json")
+        "c" -> embed("../../../grammars/c.tmLanguage.json")
+        "cpp" -> embed("../../../grammars/cpp.tmLanguage.json")
+        "css" -> embed("../../../grammars/css.tmLanguage.json")
+        "diff" -> embed("../../../grammars/diff.tmLanguage.json")
+        "dockerfile" -> embed("../../../grammars/dockerfile.tmLanguage.json")
+        "fish" -> embed("../../../grammars/fish.tmLanguage.json")
+        "go" -> embed("../../../grammars/go.tmLanguage.json")
+        "graphql" -> embed("../../../grammars/graphql.tmLanguage.json")
+        "hocon" -> embed("../../../grammars/hocon.tmLanguage.json")
+        "html" -> embed("../../../grammars/html.tmLanguage.json")
+        "html-derivative" -> embed("../../../grammars/html-derivative.tmLanguage.json")
+        "javascript" -> embed("../../../grammars/javascript.tmLanguage.json")
+        "json" -> embed("../../../grammars/json.tmLanguage.json")
+        "jsonc" -> embed("../../../grammars/jsonc.tmLanguage.json")
+        "kotlin" -> embed("../../../grammars/kotlin.tmLanguage.json")
+        "lavin" -> embed("../../../grammars/lavin.tmLanguage.json")
+        "less" -> embed("../../../grammars/less.tmLanguage.json")
+        "makefile" -> embed("../../../grammars/makefile.tmLanguage.json")
+        "markdown" -> embed("../../../grammars/markdown.tmLanguage.json")
+        "php" -> embed("../../../grammars/php.tmLanguage.json")
+        "powershell" -> embed("../../../grammars/powershell.tmLanguage.json")
+        "python" -> embed("../../../grammars/python.tmLanguage.json")
+        "ruby" -> embed("../../../grammars/ruby.tmLanguage.json")
+        "rust" -> embed("../../../grammars/rust.tmLanguage.json")
+        "scala" -> embed("../../../grammars/scala.tmLanguage.json")
+        "scss" -> embed("../../../grammars/scss.tmLanguage.json")
+        "sql" -> embed("../../../grammars/sql.tmLanguage.json")
+        "squiggly" -> embed("../../../grammars/squiggly.tmLanguage.json")
+        "swift" -> embed("../../../grammars/swift.tmLanguage.json")
+        "sysl" -> embed("../../../grammars/sysl.tmLanguage.json")
+        "toml" -> embed("../../../grammars/toml.tmLanguage.json")
+        "tsx" -> embed("../../../grammars/tsx.tmLanguage.json")
+        "typescript" -> embed("../../../grammars/typescript.tmLanguage.json")
+        "vue" -> embed("../../../grammars/vue.tmLanguage.json")
+        "vue-directives" -> embed("../../../grammars/vue-directives.tmLanguage.json")
+        "vue-interpolations" -> embed("../../../grammars/vue-interpolations.tmLanguage.json")
+        "xml" -> embed("../../../grammars/xml.tmLanguage.json")
+        "yaml" -> embed("../../../grammars/yaml.tmLanguage.json")
+        _ -> return None
+
+    from_utf8(bytes).ok()
+end grammar_text_of
+
+// The language a name stands for, or the name itself in lower case.
+private language_named(name: string) -> string
+    to_lower(name) match
+        "shell" | "sh" | "zsh" -> "bash"
+        "c++" -> "cpp"
+        "patch" -> "diff"
+        "docker" -> "dockerfile"
+        "gql" -> "graphql"
+        "js" | "jsx" -> "javascript"
+        "kt" -> "kotlin"
+        "make" -> "makefile"
+        "md" -> "markdown"
+        "pwsh" | "ps1" -> "powershell"
+        "py" -> "python"
+        "rb" -> "ruby"
+        "rs" -> "rust"
+        "ts" -> "typescript"
+        "yml" -> "yaml"
+        n -> n
+end language_named
+
 // The language name an extension is filed under, or the extension itself.
 private language_of_extension(ext: string) -> string
     to_lower(ext) match
         "bash" | "sh" | "zsh" | "ksh" -> "bash"
+        "h" -> "c"
+        "cc" | "cxx" | "hpp" | "hh" | "hxx" -> "cpp"
+        "graphqls" -> "graphql"
         "htm" | "xhtml" -> "html"
         "conf" -> "hocon"
         "mjs" | "cjs" -> "javascript"
+        "jsonl" -> "json"
+        "json5" -> "jsonc"
+        "kts" -> "kotlin"
+        "mk" | "mak" -> "makefile"
+        "psm1" | "psd1" -> "powershell"
         "pyi" | "pyw" -> "python"
+        "rake" | "gemspec" -> "ruby"
+        "sc" | "sbt" -> "scala"
         "mts" | "cts" -> "typescript"
         "svg" | "xsd" | "xsl" | "xslt" | "plist" -> "xml"
-        "jsonc" -> "json"
 
         // Language names, which no file ends in.
-        "javascript" | "python" | "rust" | "typescript" | "shell" -> ""
+        "javascript" | "python" | "rust" | "typescript" | "shell" | "kotlin" | "ruby" | "powershell" | "docker" | "make" | "makefile" | "html-derivative" | "vue-directives" | "vue-interpolations" | "pwsh" -> ""
         e -> e
+    end match
 end language_of_extension

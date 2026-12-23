@@ -1,0 +1,10 @@
+diff --git a/one.txt b/one.txt
+index 83db48f..bf269f4 100644
+--- a/one.txt
++++ b/one.txt
+@@ -1,4 +1,4 @@ heading
+ context
+-removed
++added
+! changed
+ context

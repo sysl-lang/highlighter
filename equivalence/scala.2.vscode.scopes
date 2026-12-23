@@ -1,0 +1,6 @@
+// hello:comment.line.double-slash.scala
+def:keyword.modifier.scala |  f : | =:keyword.operator.scala |  : | 1:constant.numeric.scala
+val:keyword.modifier.scala |  x : | =:keyword.operator.scala |  : | 1:constant.numeric.scala
+if:keyword.control.scala |  : | (:punctuation.scala | x: | ):punctuation.scala |  : | 1:constant.numeric.scala |  : | else:keyword.control.scala |  : | 2:constant.numeric.scala
+val:keyword.modifier.scala |  s : | =:keyword.operator.scala |  : | "hi":string.quoted.double.scala
+val:keyword.modifier.scala |  x : | =:keyword.operator.scala |  : | 42:constant.numeric.scala

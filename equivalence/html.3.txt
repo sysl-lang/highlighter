@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <style media="screen">
+    /* a comment */
+    @media (max-width: 10em) {
+      a:hover, .x > #y { color: #fff; margin: 0 auto !important; }
+    }
+  </style>
+  <script type="module">
+    // greet
+    import { a } from "./a.js";
+    const f = async (x) => `${x + 1} </b>`;
+    if (a < 3 && f) { document.title = "x"; }
+  </script>
+  <script type="application/json">{"not": "script"}</script>
+</head>
+<body onload="start(1)" style="color: red; width: 10px">
+  <svg viewBox="0 0 1 1"><g fill="none"><path d="M0 0"/></g></svg>
+  <math><mi>x</mi></math>
+  <p class="a &amp; b">1 < 2 &copy; <b>bold</p>
+</body>
+</html>

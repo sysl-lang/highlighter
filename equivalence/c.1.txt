@@ -1,0 +1,17 @@
+#include <stdio.h>
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+
+/* A block comment
+   over two lines. */
+typedef struct point { int x, y; } point_t;
+
+static const char *name = "na\tme %d\n";
+
+int main(int argc, char **argv) {
+    point_t p = { .x = 0x1F, .y = 10u };
+    for (int i = 0; i < MAX(p.x, 3); i++) {
+        printf("%d %s\n", i, argv[0]); // print
+    }
+    __asm__("mov eax, 1");
+    return p.y == 10 ? 0 : -1;
+}

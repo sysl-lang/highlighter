@@ -1,0 +1,23 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+
+interface Item { id: number }
+const items = ref<Item[]>([])
+</script>
+
+<template>
+  <!-- a list -->
+  <ul :class="{ active: items.length > 0 }" @click="add($event)">
+    <li v-for="item in items" :key="item.id" v-if="item.id !== 3">{{ item.id + 1 }}</li>
+  </ul>
+  <my-button disabled title="x">Go</my-button>
+</template>
+
+<style scoped lang="scss">
+$c: #333;
+.active { color: $c; &:hover { color: red; } }
+</style>
+
+<style>
+ul { margin: 0; }
+</style>

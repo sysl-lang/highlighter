@@ -1,0 +1,17 @@
+# A program, told in prose
+
+Some *words* about `val`, and a [link](https://example.com).
+
+    val n = 42 // the answer
+    def f(x: int) -> int = x + 1
+
+- an item
+- another
+
+```avin
+val s = "a string"
+```
+
+```text
+val plain = 1
+```

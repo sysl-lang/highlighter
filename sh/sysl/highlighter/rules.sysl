@@ -1,0 +1,701 @@
+module sh.sysl.highlighter
+
+import sh.sysl.oniguruma.{Regex, Scanner, compile, describe, scanner}
+import sysl.buf.{Buf, buf}
+import sysl.container.{Map, map}
+import sysl.text.{Search, str_builder}
+
+// The rules a highlighter matches with, made from its grammar's as text reaches them.
+//
+// **A rule's inner patterns are flattened the first time the rule is entered**: every `include` followed,
+// into its own grammar or another, down to the `match` and `begin` rules, which are searched together.
+// So a grammar costs what the text in front of it uses, and another grammar is read, and its patterns
+// compiled, when text first enters a rule that includes it.
+//
+// **Includes are cyclic** — an expression includes a parenthesised expression, which includes an
+// expression, and HTML includes PHP, which includes HTML. Flattening stops at a `begin` rule, whose own
+// patterns wait until it is entered, and a list met a second time adds nothing: a rule already in the
+// flat list at a lower index wins every tie with its copy.
+//
+// **A rule all of whose `patterns` are missing is dropped**, as vscode-textmate drops it: a
+// `begin`/`end` pair, a `begin`/`while` pair or a bare list of `patterns` whose every entry is an
+// include that resolves to nothing — a scope nobody supplies, a name the repository lacks, or a rule
+// dropped the same way — takes no part, so its `begin` never matches. A rule still being decided when
+// an include cycles back to it counts as present. **A grammar the registry's `supply` has is taken to
+// hold rules without being read**, so deciding a rule does not read every grammar it could embed.
+
+// Stands for a grammar's own top-level list where a `Pattern.id` is expected.
+private val TOP = 0xFFFFFFFFusize
+
+/** What a match's group is given: a scope, and the rule whose patterns its text is matched with again. */
+private[highlighter] struct Cap
+    name: Option[string]
+    content_name: Option[string]
+    rule: Option[&Rule]
+
+/** An `end` or `while` pattern, compiled when first tried: as written where `\A` may hold, and
+ * with each `\A` holding nowhere elsewhere. A pattern that does not compile matches nothing.
+ */
+private[highlighter] struct End
+    source: string
+    anchored: bool
+    first: Option[&Regex]
+    first_made: bool
+    rest: Option[&Regex]
+    rest_made: bool
+
+/** One rule of one grammar: a `match`, a `begin`/`end` or `begin`/`while` pair, or a bare list. */
+private[highlighter] struct Rule
+    // Its place in `Rules.table`, and what it is in any highlighter: its grammar and the pattern's id.
+    index: usize
+    scope: string
+    id: usize
+
+    // Its grammar's place in `Rules.grammars`.
+    grammar: usize
+
+    name: Option[string]
+    content_name: Option[string]
+    source: string
+    patterns: Buf[Pattern]
+    captures: Buf[Option[Cap]]
+    is_begin: bool
+
+    // A `begin`/`while` pair: the `end` fields hold its `while`, which is tried at the start of each line
+    // after the one the pair began on, never inside one.
+    is_while: bool
+
+    end: Option[&End]
+
+    // The `end` names the `begin` match's groups (`\1`), so it is compiled per match, with their
+    // text in place of each reference.
+    end_refers: bool
+
+    end_captures: Buf[Option[Cap]]
+    end_last: bool
+end Rule
+
+// The rules in force inside one rule, in order, and the scanner over them. `sc` is `None` only where the
+// set would not build, and then `singles` are searched one by one, which answers the same.
+private[highlighter] struct Scan
+    rules: Buf[&Rule]
+    sc: Option[&Scanner]
+    singles: Buf[&Regex]
+
+// A rule's scan where `\A` may hold and where it may not: one, where no pattern has a `\A`.
+private struct Scans
+    first: Option[&Scan]
+    rest: Option[&Scan]
+
+/** Rules applied wherever a selector holds, beside the ones in force there. */
+private[highlighter] struct Injection
+    selector: Selector
+    leads: bool
+    rule: &Rule
+
+// What an include names.
+private enum Target
+    Whole(grammar: usize)
+    Entry(grammar: usize, rule: Pattern)
+    Nothing
+
+private[highlighter] struct Rules
+    registry: Registry
+    root: Grammar
+    warnings: Buf[string]
+    private own: Option[Buf[string]]
+
+    // The grammars added to the registry when the first text came, and the ones reached since, the root
+    // first. Empty until then.
+    private added: Map[string, Grammar]
+    private grammars: Buf[Grammar]
+    private reached: Map[string, Option[usize]]
+
+    private table: Buf[&Rule]
+    private scans: Buf[Scans]
+
+    // By `key(grammar, id)`: a rule's place in `table`, and whether a pattern is dropped.
+    private places: Map[usize, usize]
+    private gone: Map[usize, bool]
+    private deciding: Buf[usize]
+
+    private ends: Map[string, &End]
+    injections: Buf[Injection]
+
+    /** The grammar's top-level list, everything settled that is settled when text first comes. */
+    top(*self) -> &Rule
+        if self.table.len() == 0 then self.open()
+
+        self.table[0]
+
+    private open(*self)
+        self.added = self.registry.as_added()
+        self.grammars.push(self.root)
+        self.reached.put(self.root.scope_name, Some(0))
+        self.list(0, TOP, None, None, self.root.patterns)
+
+        var found: Buf[(Priority, Injection)] = buf()
+
+        for (text, p) in self.root.injections.view()
+            var one: Buf[Pattern] = buf()
+
+            one.push(p)
+
+            val rule = self.list(0, p.id, None, None, one)
+
+            for (priority, s) in selectors(text).view()
+                found.push((priority, Injection(s, priority == Left, rule)))
+
+        for scope in self.registry.injected_into(self.root.scope_name).view()
+            val g = self.reach(scope) match
+                Some(g) -> g
+                None -> continue
+
+            val text = self.grammars[g].injection_selector match
+                Some(text) -> text
+                None -> continue
+
+            val rule = self.list(g, TOP, None, None, self.grammars[g].patterns)
+
+            for (priority, s) in selectors(text).view()
+                found.push((priority, Injection(s, priority == Left, rule)))
+        end for
+
+        for wanted in [Left, Plain, Right]
+            for (priority, i) in found.view()
+                if priority == wanted then self.injections.push(i)
+    end open
+
+    // ---- grammars
+
+    // The grammar with a scope name, read if it has not been.
+    private reach(*self, scope: string) -> Option[usize]
+        self.reached.get(scope) match
+            Some(g) -> return g
+            None -> ()
+
+        val found = self.added.get(scope) match
+            Some(g) -> Some(g)
+            None ->
+                self.registry.read(scope) match
+                    Ok(g) -> g
+                    Err(why) ->
+                        self.warn(why)
+                        None
+
+        val at = found match
+            Some(g) ->
+                self.grammars.push(g)
+                Some(self.grammars.len() - 1)
+            None -> None
+
+        self.reached.put(scope, at)
+        at
+    end reach
+
+    private target(*self, g: usize, p: Pattern, inc: string) -> Target
+        if inc == "$self" then return Whole(g)
+        if inc == "$base" then return Whole(0)
+
+        val (scope, name) = include_parts(inc)
+        var at = g
+
+        if scope.len > 0
+            self.reach(scope) match
+                Some(other) -> at = other
+                None -> return Nothing
+
+        name match
+            Some(n) ->
+                find_rule(self.grammars[at], if scope.len > 0 then 0 else p.within, n) match
+                    Some(rule) -> Entry(at, rule)
+                    None -> Nothing
+            None -> Whole(at)
+    end target
+
+    // Whether a rule takes no part. A `match` rule always does, and so does a pair with no `patterns`.
+    private dropped(*self, g: usize, p: Pattern) -> bool
+        p.include match
+            Some(inc) ->
+                val (scope, name) = include_parts(inc)
+
+                if name.is_none() && scope.len > 0 && !scope.starts_with("$") && self.reached.get(scope).is_none() && !self.added.has(scope) then return !self.registry.supplies(scope)
+
+                return self.target(g, p, inc) match
+                    Whole(at) -> self.settle(key(at, TOP), at, self.grammars[at].patterns)
+                    Entry(at, rule) -> self.dropped(at, rule)
+                    Nothing -> true
+            None -> ()
+
+        if p.match_rx.is_some() then return false
+
+        p.patterns match
+            Some(ps) -> self.settle(key(g, p.id), g, ps)
+            None -> false
+    end dropped
+
+    // Whether a list has patterns and every one of them is dropped.
+    private settle(*self, k: usize, g: usize, ps: Buf[Pattern]) -> bool
+        if ps.len() == 0 then return false
+
+        self.gone.get(k) match
+            Some(d) -> return d
+            None -> ()
+
+        for other in self.deciding.view()
+            if other == k then return false
+
+        self.deciding.push(k)
+
+        var all = true
+
+        for p in ps.view()
+            if !self.dropped(g, p)
+                all = false
+                break
+
+        self.deciding.pop()
+        self.gone.put(k, all)
+        all
+    end settle
+
+    // ---- rules
+
+    private list(*self, g: usize, id: usize, name: Option[string], content_name: Option[string], patterns: Buf[Pattern]) -> &Rule = self.enter(Rule(self.table.len(), self.grammars[g].scope_name, id, g, name, content_name, "", patterns, buf(), false, false, None, false, buf(), false))
+
+    private enter(*self, r: &Rule) -> &Rule
+        self.table.push(r)
+        self.scans.push(Scans(None, None))
+        r
+
+    // The rule a `match` or `begin` pattern is, made the first time it is asked for.
+    private rule(*self, g: usize, p: Pattern) -> &Rule
+        val k = key(g, p.id)
+
+        self.places.get(k) match
+            Some(at) -> return self.table[at]
+            None -> ()
+
+        val scope = self.grammars[g].scope_name
+
+        val r = p.match_rx match
+            Some(src) -> self.enter(Rule(0, scope, p.id, g, p.name, None, end_of_text(src), buf(), self.caps(g, p.captures), false, false, None, false, buf(), false))
+            None ->
+                // A `while` makes the pair a `begin`/`while` pair, whatever `end` it also has.
+                val is_while = p.while_rx.is_some()
+
+                val end: Option[&End] = (if is_while then p.while_rx else p.end) match
+                    Some(e) -> Some(end_from(end_of_text(e)))
+                    None -> None
+
+                val refers = end match
+                    Some(e) -> has_back_references(e.source)
+                    None -> false
+
+                // `captures` stands for whichever of `beginCaptures` and `endCaptures` (or
+                // `whileCaptures`) is absent.
+                val begins = self.caps(g, if p.begin_captures.is_some() then p.begin_captures else p.captures)
+                val own = if is_while then p.while_captures else p.end_captures
+                val ends = self.caps(g, if own.is_some() then own else p.captures)
+
+                self.enter(Rule(0, scope, p.id, g, p.name, p.content_name, end_of_text(p.begin.unwrap()), p.patterns.unwrap_or(buf()), begins, true, is_while, end, refers, ends, p.end_last))
+
+        r.index = self.table.len() - 1
+        self.places.put(k, r.index)
+        r
+    end rule
+
+    // The captures of a match by group number. A key that is not a number names no group.
+    private caps(*self, g: usize, cs: Option[Buf[Capture]]) -> Buf[Option[Cap]]
+        var out: Buf[Option[Cap]] = buf()
+
+        cs match
+            Some(cs) ->
+                for c in cs.view()
+                    val n = group_number(c.key) match
+                        Some(n) -> n
+                        None -> continue
+
+                    while out.len() <= n
+                        out.push(None)
+
+                    val rule = c.patterns match
+                        Some(ps) -> Some(self.list(g, c.id, c.name, c.content_name, ps))
+                        None -> None
+
+                    out[n] = Some(Cap(c.name, c.content_name, rule))
+                end for
+            None -> ()
+
+        out
+    end caps
+
+    /** The rules in force inside a rule. `first` says `\A` may hold. */
+    scan_for(*self, r: &Rule, first: bool) -> &Scan
+        val made = self.scans[r.index]
+
+        (if first then made.first else made.rest) match
+            Some(s) -> return s
+            None -> ()
+
+        var rules: Buf[&Rule] = buf()
+        var seen: Map[usize, bool] = map()
+
+        // A grammar's own list, met again inside itself, is the one being made.
+        if r.id == TOP then seen.put(key(r.grammar, TOP), true)
+
+        self.flatten(r.grammar, r.patterns, rules, seen)
+
+        var anchored = false
+
+        for x in rules.view()
+            if x.source.contains("\\A") then anchored = true
+
+        val s = self.scan(rules, first)
+
+        // Read again: flattening may have made rules, and with them a longer table of scans.
+        var slot = self.scans[r.index]
+
+        if first || !anchored then slot.first = Some(s)
+        if !first || !anchored then slot.rest = Some(s)
+
+        self.scans[r.index] = slot
+        s
+    end scan_for
+
+    private flatten(*self, g: usize, ps: Buf[Pattern], out: Buf[&Rule], seen: Map[usize, bool])
+        for p in ps.view()
+            if !self.dropped(g, p) then self.reachable(g, p, out, seen)
+
+    private reachable(*self, g: usize, p: Pattern, out: Buf[&Rule], seen: Map[usize, bool])
+        p.include match
+            Some(inc) ->
+                self.target(g, p, inc) match
+                    Whole(at) ->
+                        if first_time(seen, key(at, TOP)) then self.flatten(at, self.grammars[at].patterns, out, seen)
+                    Entry(at, rule) -> self.reachable(at, rule, out, seen)
+                    Nothing -> ()
+
+                return
+            None -> ()
+
+        if !first_time(seen, key(g, p.id)) then return
+
+        if p.match_rx.is_some() || p.begin.is_some()
+            out.push(self.rule(g, p))
+        else if p.patterns.is_some()
+            self.flatten(g, p.patterns.unwrap(), out, seen)
+    end reachable
+
+    // A scan over `rules`, less any whose pattern does not compile, which is reported.
+    private scan(*self, rules: Buf[&Rule], first: bool) -> &Scan
+        var sources: Buf[string] = buf()
+
+        for r in rules.view()
+            sources.push(if first then r.source else without_start_anchor(r.source))
+
+        scanner(sources.view()) match
+            Ok(sc) -> return Scan(rules, Some(sc), buf())
+            Err(_) -> ()
+
+        var live: Buf[&Rule] = buf()
+        var good: Buf[string] = buf()
+        var singles: Buf[&Regex] = buf()
+
+        for i in 0..<rules.len()
+            self.compiled(sources[i]) match
+                Some(re) ->
+                    live.push(rules[i])
+                    good.push(sources[i])
+                    singles.push(re)
+                None -> ()
+
+        Scan(live, scanner(good.view()).ok(), singles)
+    end scan
+
+    // A pattern compiled, or `None` and a warning.
+    private compiled(*self, source: string) -> Option[&Regex]
+        compile(source) match
+            Ok(re) -> Some(re)
+            Err(e) ->
+                self.warn(s"regex compile failed: ${source} — ${describe(e)}")
+                None
+
+    /** The regex of an `end`. `first` says `\A` may hold. */
+    end_regex(*self, e: &End, first: bool) -> Option[&Regex]
+        val as_written = first || !e.anchored
+
+        if as_written
+            if !e.first_made
+                e.first = self.compiled(e.source)
+                e.first_made = true
+
+            return e.first
+
+        if !e.rest_made
+            e.rest = self.compiled(without_start_anchor(e.source))
+            e.rest_made = true
+
+        e.rest
+    end end_regex
+
+    /** The `end` of a rule whose `end` names its `begin` match's groups, from its source with each `\N`
+     * already replaced by the text group N took, escaped, as vscode-textmate does. One per distinct
+     * source.
+     */
+    end_for(*self, resolved: string) -> &End
+        self.ends.get(resolved) match
+            Some(e) -> return e
+            None -> ()
+
+        val e = end_from(resolved)
+
+        self.ends.put(resolved, e)
+        e
+    end end_for
+
+    /** A rule another highlighter's state holds, as this one has it: the same pattern of a grammar with
+     * the same scope name. `None` where that grammar here has no such rule.
+     */
+    adopt(*self, r: &Rule) -> Option[&Rule]
+        val top = self.top()
+
+        if r.index < self.table.len() && self.table[r.index] === r then return Some(r)
+
+        val g = self.reach(r.scope)?
+
+        if r.id == TOP then return if g == 0 then Some(top) else None
+
+        for p in every_pattern(self.grammars[g]).view()
+            if p.id == r.id && p.match_rx.is_none() && p.begin.map((b) -> end_of_text(b)) == Some(r.source) then return Some(self.rule(g, p))
+
+        None
+    end adopt
+
+    // ---- warnings
+
+    private warn(*self, w: string) = push_new(self.warnings, w)
+
+    /** Everything wrong with the grammar itself — each pattern that does not compile, each include of
+     * another grammar that resolves to nothing — and with what its text has reached in others so far.
+     */
+    problems(*self) -> Buf[string]
+        val ps = every_pattern(self.root)
+        var out: Buf[string] = buf()
+
+        if self.own.is_none()
+            var own: Buf[string] = buf()
+
+            for p in ps.view()
+                if p.include.is_some() then continue
+
+                p.match_rx match
+                    Some(src) ->
+                        check(own, src)
+                        continue
+                    None -> ()
+
+                val begin = p.begin match
+                    Some(b) -> b
+                    None -> continue
+
+                check(own, begin)
+
+                (if p.while_rx.is_some() then p.while_rx else p.end) match
+                    Some(e) -> if !has_back_references(e) then check(own, e)
+                    None -> ()
+            end for
+
+            self.own = Some(own)
+        end if
+
+        for w in self.own.unwrap().view()
+            push_new(out, w)
+
+        for p in ps.view()
+            p.include match
+                Some(inc) ->
+                    self.unsupplied(inc) match
+                        Some(w) -> push_new(out, w)
+                        None -> ()
+                None -> ()
+
+        for w in self.warnings.view()
+            push_new(out, w)
+
+        out
+    end problems
+
+    // Why an include of another grammar resolves to nothing, if it does.
+    private unsupplied(*self, inc: string) -> Option[string]
+        val (scope, name) = include_parts(inc)
+        val me = self.root.scope_name
+
+        if scope.len == 0 || scope.starts_with("$") then return None
+
+        // Before the first text the registry may still be added to, and is read as it stands.
+        val here = if scope == me then Some(self.root) else if self.table.len() > 0 then self.added.get(scope) else self.registry.as_added().get(scope)
+
+        if here.is_none() && !self.registry.supplies(scope) then return Some(s"'${me}' includes '${inc}', and no grammar supplies '${scope}'")
+
+        val n = name match
+            Some(n) -> n
+            None -> return None
+
+        val g = here match
+            Some(g) -> g
+            None ->
+                self.registry.read(scope) match
+                    Ok(Some(g)) -> g
+                    Ok(None) -> return None
+                    Err(why) -> return Some(why)
+
+        if find_rule(g, 0, n).is_some() then None else Some(s"'${me}' includes '${inc}', and the grammar '${scope}' has no '${n}' in its repository")
+    end unsupplied
+end Rules
+
+/** The rules of a grammar whose includes are looked up in a registry. */
+private[highlighter] rules_of(registry: Registry, g: Grammar) -> &Rules = Rules(registry, g, buf(), None, map(), buf(), map(), buf(), buf(), map(), map(), buf(), map(), buf())
+
+private key(grammar: usize, id: usize) -> usize = (grammar << 32) | id
+
+private first_time(seen: Map[usize, bool], k: usize) -> bool
+    if seen.has(k) then return false
+
+    seen.put(k, true)
+    true
+
+// An include's grammar and rule: `#name` has no scope, and `source.x` no rule.
+private include_parts(inc: string) -> (string, Option[string])
+    inc.index_of("#") match
+        Some(i) -> (inc[0..<i], Some(inc[i + 1..]))
+        None -> (inc, None)
+
+// The repository rule a name is, seen from the repository `within` counts, outward.
+private find_rule(g: Grammar, within: usize, name: string) -> Option[Pattern]
+    var at = within
+
+    while at > 0
+        val n = g.nested[at - 1]
+
+        n.rules.get(name) match
+            Some(p) -> return Some(p)
+            None -> ()
+
+        at = n.parent
+    end while
+
+    g.repository.get(name)
+end find_rule
+
+// Every pattern a grammar writes, wherever it is written.
+private every_pattern(g: Grammar) -> Buf[Pattern]
+    var out: Buf[Pattern] = buf()
+
+    walk_patterns(out, Some(g.patterns))
+
+    for (_, p) in g.repository.walk()
+        walk_pattern(out, p)
+
+    for n in g.nested.view()
+        for (_, p) in n.rules.walk()
+            walk_pattern(out, p)
+
+    for (_, p) in g.injections.view()
+        walk_pattern(out, p)
+
+    out
+end every_pattern
+
+private walk_patterns(out: Buf[Pattern], ps: Option[Buf[Pattern]])
+    ps match
+        Some(ps) ->
+            for p in ps.view()
+                walk_pattern(out, p)
+        None -> ()
+
+private walk_pattern(out: Buf[Pattern], p: Pattern)
+    out.push(p)
+    walk_patterns(out, p.patterns)
+
+    for cs in [p.captures, p.begin_captures, p.end_captures, p.while_captures]
+        cs match
+            Some(cs) ->
+                for c in cs.view()
+                    walk_patterns(out, c.patterns)
+            None -> ()
+end walk_pattern
+
+private check(out: Buf[string], src: string)
+    compile(end_of_text(src)) match
+        Ok(_) -> ()
+        Err(e) -> out.push(s"regex compile failed: ${src} — ${describe(e)}")
+
+private push_new(out: Buf[string], w: string)
+    for x in out.view()
+        if x == w then return
+
+    out.push(w)
+
+private end_from(source: string) -> &End = End(source, source.contains("\\A"), None, false, None, false)
+
+// Whether a pattern refers to a group by number — `\` and a digit anywhere, which is the test
+// vscode-textmate makes.
+private[highlighter] has_back_references(p: string) -> bool
+    val b = p.bytes
+
+    for i in 0..<b.len
+        if b[i] == u8('\\') && i + 1 < b.len && is_digit(b[i + 1]) then return true
+
+    false
+end has_back_references
+
+private[highlighter] is_digit(c: u8) -> bool = c >= u8('0') && c <= u8('9')
+
+// A capture key read as a group number: digits, as the key was written. Oniguruma has no group past
+// 32767.
+private group_number(key: string) -> Option[usize]
+    val b = key.bytes
+
+    if b.len == 0 || b.len > 5 then return None
+
+    var n: usize = 0
+
+    for c in b
+        if !is_digit(c) then return None
+
+        n = n * 10 + usize(c - u8('0'))
+
+    if n > 32767 then None else Some(n)
+end group_number
+
+// A pattern with every `\A` made to match nothing: `\x{FFFF}`, a noncharacter, in its place.
+private[highlighter] without_start_anchor(src: string) -> string = with_escape(src, u8('A'), "\\x{FFFF}")
+
+// A pattern with every `\z` as vscode-textmate rewrites it, which holds at the end of a capture's text
+// and nowhere else: a line is matched with its newline, and its end is before that.
+private[highlighter] end_of_text(src: string) -> string = with_escape(src, u8('z'), "$(?!\\n)(?<!\\n)")
+
+// A pattern with every escape `\c` written as `to`. An escaped backslash before the letter is not one.
+private with_escape(src: string, c: u8, to: string) -> string
+    val b = src.bytes
+    var out = str_builder()
+    var lit: usize = 0
+    var i: usize = 0
+
+    while i + 1 < b.len
+        if b[i] == u8('\\')
+            if b[i + 1] == c
+                out.push(src[lit..<i])
+                out.push(to)
+                lit = i + 2
+
+            i += 2
+        else
+            i += 1
+
+    if lit == 0 then return src
+
+    out.push(src[lit..])
+    out.finish()
+end with_escape

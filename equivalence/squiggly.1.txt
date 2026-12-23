@@ -1,0 +1,5 @@
+title = "A page"
+# a comment
+draft = false
+count = 42
+tags = ["a", "b"]

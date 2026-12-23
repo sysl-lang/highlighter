@@ -1,0 +1,15 @@
+# A schema and a query
+type User implements Node @key(fields: "id") {
+  id: ID!
+  "How old"
+  age(in: Unit = YEARS): Int
+  posts: [Post!]!
+}
+enum Unit { YEARS MONTHS }
+query Find($id: ID!, $n: Int = 3) {
+  user(id: $id) {
+    ...Parts
+    posts(first: $n) @include(if: true) { title }
+  }
+}
+fragment Parts on User { id age }

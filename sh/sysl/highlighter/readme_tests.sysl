@@ -71,3 +71,29 @@ readme_markdown()
 @test("README: a grammar that is not JSON is an Err the example's ? passes on")
 readme_error()
     assert(render("x", "not json").is_err())
+
+// *Languages inside languages*, with each print answered rather than written.
+private readme_carried() -> (string, string)
+    val html = carried().highlighter("text.html.basic").expect("carried")
+    val page = carried().highlighter(scope_for_language("md").expect("carried")).expect("carried")
+
+    (html.highlight("<style>p { color: red; }</style>"), page.highlight("```js\nconst x = 1;\n```"))
+
+private both(html: string, css: string) -> Result[Highlighter, string]
+    val reg = registry()
+
+    reg.add_json(css)?
+    reg.from_json(html)
+
+@test("README: a page's style and a fence are coloured as their languages, from the carried grammars or one's own")
+readme_languages_inside()
+    val (html, page) = readme_carried()
+
+    assert(html.contains("<span class=\"hl-type\">color</span>"), html)
+    assert(page.contains("<span class=\"hl-keyword\">const</span>"), page)
+
+    val mine = both(grammar_text("html"), grammar_text("css")).expect("both load")
+
+    assert(mine.highlight("<style>p { color: red; }</style>") == html)
+    assert(both(grammar_text("html"), "nonsense").is_err())
+end readme_languages_inside

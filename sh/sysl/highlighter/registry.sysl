@@ -1,0 +1,145 @@
+module sh.sysl.highlighter
+
+import sysl.buf.{Buf, buf}
+import sysl.container.{Map, map}
+
+/** The grammars that may include one another, by scope name — what VS Code calls a grammar registry.
+ *
+ * A grammar's `{"include": "source.css"}` is every rule of the grammar here whose `scopeName` is
+ * `source.css`, and `source.css#name` the one rule of its repository. `$base`, in whichever grammar it
+ * is written, is the grammar the text started in.
+ *
+ * **Grammars may be added in any order, and may include each other in a cycle**: a highlighter looks
+ * its includes up when it first tokenizes, not when it is made. What it finds then is settled: a
+ * grammar added afterwards is for the highlighters made or first used after it.
+ *
+ * **Nothing is read before text needs it.** A grammar's patterns are compiled when text reaches the
+ * rule that holds them, and one the registry's `supply` answers for is not even parsed until then.
+ *
+ * A `Registry` shares its grammars on assignment, like the `Map` it holds, so a copy that is added to is
+ * the same registry.
+ */
+struct Registry
+    private added: Map[string, Grammar]
+
+    // The grammars injected into each scope, in the order they were.
+    private injected: Map[string, Buf[string]]
+
+    private supply: Option[&Fn(string) -> Option[string]]
+
+    // What `supply` answered, once each: the text, until the grammar is read from it.
+    private supplied: Map[string, Supplied]
+
+    /** Add a grammar under its scope name, in place of one already there. */
+    add(self, g: Grammar)
+        self.added.put(g.scope_name, g)
+
+    /** Add the grammar a `.tmLanguage.json` text holds and answer it, or why the text is not one. */
+    add_json(self, text: string) -> Result[Grammar, string]
+        val g = grammar_from_json(text)?
+
+        self.add(g)
+        Ok(g)
+
+    /** Add the grammar a `.tmLanguage.json` text holds and answer a highlighter for it, whose includes
+     * are looked up here.
+     */
+    from_json(self, text: string, mode: RenderMode = classes()) -> Result[Highlighter, string]
+        val g = self.add_json(text)?
+
+        Ok(highlighter_in(self, g, mode))
+
+    /** The grammar with a scope name: the one added, or else the one supplied. `Ok(None)` where there is
+     * neither, and `Err` where the text supplied is no grammar.
+     */
+    grammar(self, scope: string) -> Result[Option[Grammar], string]
+        self.added.get(scope) match
+            Some(g) -> return Ok(Some(g))
+            None -> ()
+
+        self.read(scope)
+    end grammar
+
+    /** A highlighter for text of the language with this scope name, or why there is none. */
+    highlighter(self, scope: string, mode: RenderMode = classes()) -> Result[Highlighter, string]
+        self.grammar(scope)? match
+            Some(g) -> Ok(highlighter_in(self, g, mode))
+            None -> Err(s"no grammar supplies '${scope}'")
+
+    /** The rules of the grammar `scope` apply inside text of the language `into` as well, wherever the
+     * `injectionSelector` that grammar names holds — VS Code's `injectTo`. They apply in documents of that
+     * language, not where another language includes it, and a grammar with no selector injects nothing.
+     */
+    inject(self, scope: string, into: string)
+        val scopes = self.injected.get(into).unwrap_or(buf())
+
+        scopes.push(scope)
+        self.injected.put(into, scopes)
+
+    // The scopes of the grammars injected into `scope`.
+    private[highlighter] injected_into(self, scope: string) -> Buf[string] = self.injected.get(scope).unwrap_or(buf())
+
+    // The grammars added, as they stand: a later `add` does not change the answer.
+    private[highlighter] as_added(self) -> Map[string, Grammar]
+        var out: Map[string, Grammar] = map()
+
+        for (k, g) in self.added.walk()
+            out.put(k, g)
+
+        out
+    end as_added
+
+    // Whether `supply` has a text for a scope, which is not read.
+    private[highlighter] supplies(self, scope: string) -> bool
+        self.ask(scope) match
+            Absent -> false
+            _ -> true
+
+    private ask(self, scope: string) -> Supplied
+        self.supplied.get(scope) match
+            Some(s) -> return s
+            None -> ()
+
+        val s = self.supply match
+            Some(f) ->
+                f(scope) match
+                    Some(text) -> Text(text)
+                    None -> Absent
+            None -> Absent
+
+        self.supplied.put(scope, s)
+        s
+    end ask
+
+    // The grammar `supply` has for a scope, read once.
+    private[highlighter] read(self, scope: string) -> Result[Option[Grammar], string]
+        self.ask(scope) match
+            Absent -> Ok(None)
+            Read(g) -> Ok(Some(g))
+            Refused(why) -> Err(why)
+            Text(text) ->
+                grammar_from_json(text) match
+                    Ok(g) ->
+                        self.supplied.put(scope, Read(g))
+                        Ok(Some(g))
+                    Err(e) ->
+                        val why = s"the grammar supplied for '${scope}' is not one: ${e}"
+
+                        self.supplied.put(scope, Refused(why))
+                        Err(why)
+    end read
+end Registry
+
+private enum Supplied
+    Absent
+    Text(text: string)
+    Read(g: Grammar)
+    Refused(why: string)
+
+/** A registry holding no grammar. */
+registry() -> Registry = Registry(map(), map(), None, map())
+
+/** A registry that asks `supply` for the `.tmLanguage.json` text of each scope name no grammar was added
+ * for — once each, and only when something includes it or asks for it.
+ */
+registry_from(supply: &Fn(string) -> Option[string]) -> Registry = Registry(map(), map(), Some(supply), map())

@@ -1,0 +1,15 @@
+<span class="hl-comment"># A schema and a query</span>
+<span class="hl-keyword">type</span> <span class="hl-type">User</span> <span class="hl-keyword">implements</span> <span class="hl-type">Node</span> <span class="hl-function">@key</span>(<span class="hl-variable">fields</span><span class="hl-punctuation">:</span> <span class="hl-string">&quot;</span><span class="hl-string">id</span><span class="hl-string">&quot;</span>) <span class="hl-punctuation">{</span>
+  <span class="hl-variable">id</span><span class="hl-punctuation">:</span> <span class="hl-type">ID</span><span class="hl-keyword">!</span>
+  <span class="hl-punctuation">&quot;</span><span class="hl-comment">How old&quot;</span>
+  <span class="hl-variable">age</span>(<span class="hl-variable">in</span><span class="hl-punctuation">:</span> <span class="hl-type">Unit</span> <span class="hl-punctuation">=</span><span class="hl-variable"> YEARS</span>)<span class="hl-punctuation">:</span> <span class="hl-type">Int</span>
+  <span class="hl-variable">posts</span><span class="hl-punctuation">:</span> [<span class="hl-type">Post</span><span class="hl-keyword">!</span>]<span class="hl-keyword">!</span>
+<span class="hl-punctuation">}</span>
+<span class="hl-keyword">enum</span> <span class="hl-type">Unit</span> <span class="hl-punctuation">{</span><span class="hl-variable"> YEARS MONTHS</span> <span class="hl-punctuation">}</span>
+<span class="hl-keyword">query</span> <span class="hl-function">Find</span>(<span class="hl-variable">$id</span><span class="hl-punctuation">:</span> <span class="hl-type">ID</span><span class="hl-keyword">!</span><span class="hl-punctuation">,</span> <span class="hl-variable">$n</span><span class="hl-punctuation">:</span> <span class="hl-type">Int</span> <span class="hl-punctuation">=</span> <span class="hl-number">3</span>) <span class="hl-punctuation">{</span>
+  <span class="hl-variable">user</span>(<span class="hl-variable">id</span><span class="hl-punctuation">:</span> <span class="hl-variable">$id</span>) <span class="hl-punctuation">{</span>
+    <span class="hl-keyword">...</span><span class="hl-variable">Parts</span>
+    <span class="hl-variable">posts</span>(<span class="hl-variable">first</span><span class="hl-punctuation">:</span> <span class="hl-variable">$n</span>) <span class="hl-function">@include</span>(<span class="hl-variable">if</span><span class="hl-punctuation">:</span> <span class="hl-variable">true</span>) <span class="hl-punctuation">{</span> <span class="hl-variable">title</span> <span class="hl-punctuation">}</span>
+  <span class="hl-punctuation">}</span>
+<span class="hl-punctuation">}</span>
+<span class="hl-keyword">fragment</span> <span class="hl-function">Parts</span> <span class="hl-keyword">on</span> <span class="hl-type">User</span> <span class="hl-punctuation">{</span> <span class="hl-variable">id</span> <span class="hl-variable">age</span> <span class="hl-punctuation">}</span>

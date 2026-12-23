@@ -72,6 +72,8 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
   }
   const registry = new vsctm.Registry({
     onigLib: lib,
+    // As Vue's own extension injects them, into Vue components alone.
+    getInjections: scope => scope === "text.html.vue" ? ["vue.directives", "vue.interpolations"] : undefined,
     loadGrammar: async scope => byScope[scope] ? vsctm.parseRawGrammar(JSON.stringify(byScope[scope].raw), byScope[scope].file) : null,
   });
   for (const f of fs.readdirSync(corpus).filter(f => f.endsWith('.txt')).sort()) {
@@ -100,10 +102,10 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
       scopes.push(merged.filter(t => t.text).map(t => t.text + ':' + t.scopes.slice(1).join(',')).join(' | '));
     }
     fs.writeFileSync(path.join(outDir, f.replace(/\.txt$/, '.vscode.html')), out.join('\n'));
-    // Markdown's blocks are nested `while` rules, most of which carry no category, so its pages are
-    // also written scope for scope: each token as `text:scopes` (the grammar's own scope left out,
-    // adjacent tokens with the same scopes joined), separated by ` | `.
-    if (lang === 'markdown') fs.writeFileSync(path.join(outDir, f.replace(/\.txt$/, '.vscode.scopes')), scopes.join('\n'));
+    // Many of the scopes a token takes carry no category, so each page is also written scope for scope:
+    // each token as `text:scopes` (the grammar's own scope left out, adjacent tokens with the same
+    // scopes joined), separated by ` | `.
+    fs.writeFileSync(path.join(outDir, f.replace(/\.txt$/, ".vscode.scopes")), scopes.join("\n"));
     console.log(f, 'ok');
   }
 })();

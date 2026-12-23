@@ -1,0 +1,5 @@
+//:comment.line.double-slash.go,punctuation.definition.comment.go |  hello:comment.line.double-slash.go
+package:keyword.package.go |  : | main:entity.name.type.package.go
+func:keyword.function.go |  : | main:entity.name.function.go | (:punctuation.definition.begin.bracket.round.go | ):punctuation.definition.end.bracket.round.go |  : | {:punctuation.definition.begin.bracket.curly.go | }:punctuation.definition.end.bracket.curly.go
+x:variable.other.assignment.go |  : | :=:keyword.operator.assignment.go |  : | ":string.quoted.double.go,punctuation.definition.string.begin.go | hello:string.quoted.double.go | ":string.quoted.double.go,punctuation.definition.string.end.go
+type:keyword.type.go |  : | Foo:entity.name.type.go |  : | struct:keyword.struct.go |  : | {:punctuation.definition.begin.bracket.curly.go | }:punctuation.definition.end.bracket.curly.go

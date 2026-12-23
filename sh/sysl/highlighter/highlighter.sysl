@@ -28,11 +28,15 @@ struct Highlighter
     private tk: Tokenizer
     mode: RenderMode
 
-    /** Every pattern of the grammar that did not compile, with Oniguruma's reason — a rule holding one
-     * is left out and the rest of the grammar still works. Empty when every pattern compiled, which is
-     * the case for every grammar in VS Code's own collection.
+    /** What is wrong with the grammar: every pattern of it that does not compile, with Oniguruma's
+     * reason — a rule holding one is left out and the rest of the grammar still works — and every
+     * include of a grammar nobody supplies, or of a rule that grammar does not have, naming both scopes.
+     * What the text highlighted so far has met in the grammars it includes is there too.
+     *
+     * Until this highlighter first tokenizes, an include is looked for among the grammars its registry
+     * holds at the time of the call, so ask once every grammar has been added.
      */
-    load_warnings(self) -> Buf[string] = self.tk.warnings
+    load_warnings(self) -> Buf[string] = self.tk.rules.problems()
 
     /** `code` as HTML: each line's tokens, escaped, each inside a `<span>` naming its category where
      * it has one, and the lines joined by `"\n"`. No `<pre>` or `<code>` is written around it.
@@ -86,7 +90,9 @@ struct Highlighter
         if state.grammar() != self.tk.scope_name
             return Err(s"this state was made by the grammar '${state.grammar()}', not by '${self.tk.scope_name}'")
 
-        val r = self.tk.next_line(line, state, limit)
+        val r = self.tk.next_line(line, state, limit) match
+            Some(r) -> r
+            None -> return Err(s"this state was made by another grammar named '${self.tk.scope_name}', with rules this one does not have")
 
         Ok(LineTokens(merge(r.0), r.1))
     end tokenize_line
@@ -132,10 +138,17 @@ struct Highlighter
     end render
 end Highlighter
 
-/** A highlighter over a grammar already read. */
-highlighter(g: Grammar, mode: RenderMode = classes()) -> Highlighter = Highlighter(tokenizer(g), mode)
+/** A highlighter over a grammar already read, on its own: what it includes from other grammars is
+ * plain. `Registry.highlighter` follows such includes.
+ */
+highlighter(g: Grammar, mode: RenderMode = classes()) -> Highlighter = highlighter_in(registry(), g, mode)
 
-/** A highlighter over a grammar's JSON text — a `.tmLanguage.json` file — or why it is not one. */
+// A highlighter over a grammar whose includes are looked up in a registry.
+private[highlighter] highlighter_in(registry: Registry, g: Grammar, mode: RenderMode) -> Highlighter = Highlighter(Tokenizer(g.scope_name, rules_of(registry, g)), mode)
+
+/** A highlighter over one grammar's JSON text — a `.tmLanguage.json` file — or why it is not one. As
+ * with `highlighter`, what it includes from other grammars is plain; `Registry.from_json` follows it.
+ */
 from_json(text: string, mode: RenderMode = classes()) -> Result[Highlighter, string]
     val g = grammar_from_json(text)?
 

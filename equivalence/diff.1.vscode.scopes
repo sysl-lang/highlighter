@@ -1,0 +1,10 @@
+diff --git a/one.txt b/one.txt:meta.diff.header.git
+index 83db48f..bf269f4 100644:meta.diff.index.git
+---:meta.diff.header.from-file,punctuation.definition.from-file.diff |  a/one.txt:meta.diff.header.from-file
++++:meta.diff.header.to-file,punctuation.definition.to-file.diff |  b/one.txt:meta.diff.header.to-file
+@@:meta.diff.range.unified,punctuation.definition.range.diff |  :meta.diff.range.unified | -1,4 +1,4:meta.diff.range.unified,meta.toc-list.line-number.diff |  :meta.diff.range.unified | @@:meta.diff.range.unified,punctuation.definition.range.diff |  heading:
+ context:
+-:markup.deleted.diff,punctuation.definition.deleted.diff | removed:markup.deleted.diff
++:markup.inserted.diff,punctuation.definition.inserted.diff | added:markup.inserted.diff
+!:markup.changed.diff,punctuation.definition.changed.diff |  changed:markup.changed.diff
+ context:

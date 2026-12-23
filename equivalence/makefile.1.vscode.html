@@ -1,0 +1,22 @@
+<span class="hl-variable">CC</span> <span class="hl-punctuation">?=</span> gcc
+<span class="hl-variable">OBJS</span> <span class="hl-punctuation">:=</span> <span class="hl-string">$(</span><span class="hl-function">patsubst</span><span class="hl-string"> </span><span class="hl-variable">%</span><span class="hl-string">.c</span><span class="hl-punctuation">,</span><span class="hl-variable">%</span><span class="hl-string">.o</span><span class="hl-punctuation">,</span><span class="hl-string">$(</span><span class="hl-function">wildcard</span><span class="hl-string"> </span><span class="hl-variable">*</span><span class="hl-string">.c</span><span class="hl-string">)</span><span class="hl-string">)</span>
+
+<span class="hl-function">.PHONY</span><span class="hl-punctuation">:</span> all clean
+
+<span class="hl-function">all</span><span class="hl-punctuation">:</span> app <span class="hl-comment">#</span><span class="hl-comment"># build</span>
+
+<span class="hl-function">app</span><span class="hl-punctuation">:</span> <span class="hl-string">$(</span><span class="hl-variable">OBJS</span><span class="hl-string">)</span>
+	<span class="hl-keyword">@</span><span class="hl-string">$(</span><span class="hl-variable">CC</span><span class="hl-string">)</span> -o <span class="hl-variable">$@</span> <span class="hl-variable">$^</span> -lm
+
+<span class="hl-variable">%</span><span class="hl-function">.o</span><span class="hl-punctuation">:</span> <span class="hl-variable">%</span>.c
+	<span class="hl-string">$(</span><span class="hl-variable">CC</span><span class="hl-string">)</span> -c <span class="hl-variable">$&lt;</span> -o <span class="hl-variable">$@</span>
+
+<span class="hl-keyword">ifeq</span> (<span class="hl-string">$(</span><span class="hl-variable">OS</span><span class="hl-string">)</span><span class="hl-punctuation">,</span>Windows_NT)
+  <span class="hl-variable">EXT</span> <span class="hl-punctuation">=</span> .exe
+<span class="hl-keyword">else</span>
+  <span class="hl-variable">EXT</span> <span class="hl-punctuation">=</span>
+<span class="hl-keyword">endif</span>
+
+<span class="hl-comment">#</span><span class="hl-comment"> remove what was made</span>
+<span class="hl-function">clean</span><span class="hl-punctuation">:</span>
+	<span class="hl-keyword">-</span>rm -f <span class="hl-string">$(</span><span class="hl-variable">OBJS</span><span class="hl-string">)</span> app<span class="hl-string">$(</span><span class="hl-variable">EXT</span><span class="hl-string">)</span>

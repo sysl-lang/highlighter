@@ -1,0 +1,12 @@
+-- a comment
+CREATE TABLE users (
+  id INT NOT NULL PRIMARY KEY,
+  name VARCHAR(50) DEFAULT 'x'
+);
+/* block */
+SELECT u.id, COUNT(*) AS n
+FROM users u
+LEFT JOIN posts p ON p.user_id = u.id
+WHERE u.name LIKE N'%a%' AND u.id >= 10.5
+GROUP BY u.id
+ORDER BY n DESC;

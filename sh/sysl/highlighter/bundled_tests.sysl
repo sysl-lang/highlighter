@@ -1,23 +1,77 @@
 module sh.sysl.highlighter
 @tests
 
-import sysl.buf.Buf
-import sysl.text.join
+import sysl.buf.{Buf, buf}
+import sysl.fs.entries
+import sysl.text.{Search, join}
 
 // The grammars carried inside the package, against the files in `grammars/` they were embedded from.
 
-private carried() -> []string = ["avin", "bash", "css", "go", "hocon", "html", "javascript", "json", "lavin", "markdown", "python", "rust", "sysl", "tsx", "typescript", "xml", "yaml"]
+private carried_languages() -> []string = ["avin", "bash", "c", "cpp", "css", "diff", "dockerfile", "fish", "go", "graphql", "hocon", "html", "html-derivative", "javascript", "json", "jsonc", "kotlin", "lavin", "less", "makefile", "markdown", "php", "powershell", "python", "ruby", "rust", "scala", "scss", "sql", "squiggly", "swift", "sysl", "toml", "tsx", "typescript", "vue", "vue-directives", "vue-interpolations", "xml", "yaml"]
 
-@test("bundled: every carried grammar is its file in grammars/, byte for byte, and loads with no warning")
+@test("bundled: every carried grammar is its file in grammars/, byte for byte, and every pattern of it compiles")
 bundled_all()
-    for lang in carried()
+    for lang in carried_languages()
         val text = grammar_for_language(lang).expect(lang)
 
         assert(text == grammar_text(lang), lang)
 
-        val h = from_json(text).expect(lang)
+        for w in from_json(text).expect(lang).load_warnings().view()
+            assert(w.contains(" includes "), s"${lang}: ${w}")
 
-        assert(h.load_warnings().len() == 0, s"${lang}: ${join(h.load_warnings().view(), "; ")}")
+@test("bundled: the files in grammars/ are the carried grammars, and each is found by its own scope name")
+bundled_scopes()
+    var files = 0
+
+    for f in entries(grammars_dir()).expect("the grammars list").view()
+        val lang = f[0..<f.index_of(".").unwrap()]
+        val scope = scope_for_language(lang).expect(lang)
+
+        assert_eq(grammar_from_json(grammar_text(lang)).expect(lang).scope_name, scope)
+        assert(grammar_for_scope(scope) == grammar_for_language(lang), lang)
+        files += 1
+
+    assert_eq(files, carried_languages().len)
+    assert(scope_for_language("Shell") == Some("source.shell"))
+    assert(scope_for_extension("H") == Some("source.c"))
+    assert(scope_for_language("java").is_none() && scope_for_extension("python").is_none() && grammar_for_scope("source.java").is_none())
+end bundled_scopes
+
+// The scopes the carried grammars include and no carried grammar supplies: a fence of such a language in
+// Markdown, a heredoc of one in Ruby, is set as written.
+@test("bundled: together the carried grammars lack only languages this package does not carry")
+bundled_unsupplied()
+    val reg = carried()
+    var missing: Buf[string] = buf()
+
+    for lang in carried_languages()
+        val scope = scope_for_language(lang).expect(lang)
+
+        for w in reg.highlighter(scope).expect(lang).load_warnings().view()
+            assert(w.contains("no grammar supplies '"), s"${lang}: ${w}")
+
+            val name = w[w.index_of("supplies '").unwrap() + 10..<w.len - 1]
+            var known = false
+
+            for m in missing.view()
+                if m == name then known = true
+
+            if !known then missing.push(name)
+        end for
+    end for
+
+    missing.sort_stable()
+    assert_eq(join(missing.view(), " "), "source.abap source.arm source.asm source.asp.vb.net source.batchfile source.clojure source.coffee source.cpp.embedded.macro source.cs source.dart source.elixir source.erlang source.fsharp source.glsl source.groovy source.ignore source.ini source.java source.js.jquery source.js.jsx source.js.regexp source.json.lines source.json5 source.julia source.lua source.objc source.perl source.perl.6 source.postcss source.r source.regexp.python source.rst source.sass source.sassdoc source.stylus source.twig source.x86 source.x86_64 source.yang text.bibtex text.git-commit text.git-rebase text.haml text.html.handlebars text.log text.pug text.slim text.tex.latex text.xml.xsl")
+end bundled_unsupplied
+
+@test("bundled: every carried grammar highlights through the registry, and no pattern text meets fails")
+bundled_registry_smoke()
+    val reg = carried()
+
+    for lang in carried_languages()
+        val h = reg.highlighter(scope_for_language(lang).expect(lang)).expect(lang)
+
+        assert(h.tokens("a = 1 <b> \"x\" // y\n{ # z }").len() == 2, lang)
 
 @test("bundled: a language's other names and any case reach the same grammar")
 bundled_aliases()
@@ -36,7 +90,7 @@ bundled_aliases()
 
 @test("bundled: an extension reaches its language's grammar")
 bundled_extensions()
-    val cases = [("py", "python"), ("pyi", "python"), ("rs", "rust"), ("ts", "typescript"), ("mts", "typescript"), ("tsx", "tsx"), ("js", "javascript"), ("mjs", "javascript"), ("jsx", "javascript"), ("json", "json"), ("jsonc", "json"), ("go", "go"), ("css", "css"), ("html", "html"), ("HTM", "html"), ("xml", "xml"), ("svg", "xml"), ("yaml", "yaml"), ("yml", "yaml"), ("sh", "bash"), ("zsh", "bash"), ("sysl", "sysl"), ("avin", "avin"), ("lavin", "lavin"), ("md", "markdown"), ("markdown", "markdown"), ("MD", "markdown"), ("hocon", "hocon"), ("conf", "hocon"), ("CONF", "hocon")]
+    val cases = [("py", "python"), ("pyi", "python"), ("rs", "rust"), ("ts", "typescript"), ("mts", "typescript"), ("tsx", "tsx"), ("js", "javascript"), ("mjs", "javascript"), ("jsx", "javascript"), ("json", "json"), ("jsonc", "jsonc"), ("json5", "jsonc"), ("jsonl", "json"), ("go", "go"), ("h", "c"), ("c", "c"), ("hpp", "cpp"), ("CC", "cpp"), ("patch", "diff"), ("dockerfile", "dockerfile"), ("fish", "fish"), ("gql", "graphql"), ("graphqls", "graphql"), ("kt", "kotlin"), ("kts", "kotlin"), ("less", "less"), ("mk", "makefile"), ("php", "php"), ("ps1", "powershell"), ("psm1", "powershell"), ("rb", "ruby"), ("gemspec", "ruby"), ("scala", "scala"), ("sbt", "scala"), ("scss", "scss"), ("sql", "sql"), ("squiggly", "squiggly"), ("swift", "swift"), ("toml", "toml"), ("vue", "vue"), ("css", "css"), ("html", "html"), ("HTM", "html"), ("xml", "xml"), ("svg", "xml"), ("yaml", "yaml"), ("yml", "yaml"), ("sh", "bash"), ("zsh", "bash"), ("sysl", "sysl"), ("avin", "avin"), ("lavin", "lavin"), ("md", "markdown"), ("markdown", "markdown"), ("MD", "markdown"), ("hocon", "hocon"), ("conf", "hocon"), ("CONF", "hocon")]
 
     for c in cases
         assert(grammar_for_extension(c.0) == grammar_for_language(c.1), c.0)
@@ -56,7 +110,7 @@ private token_of(ts: Buf[Token], text: string) -> Token
     assert(false, s"no token ${text}")
     ts[0]
 
-@test("bundled: avin and lavin are carried, by name and by extension, and load with no warning")
+@test("bundled: avin and lavin are carried, by name and by extension")
 bundled_avin_found()
     assert(grammar_for_extension("avin") == grammar_for_language("avin"))
     assert(grammar_for_extension("lavin") == grammar_for_language("lavin"))
@@ -65,11 +119,6 @@ bundled_avin_found()
     assert(grammar_for_extension("avin").is_some())
     assert(grammar_for_extension("lavin").is_some())
     assert(grammar_for_extension("avin") != grammar_for_extension("lavin"))
-
-    for lang in ["avin", "lavin"]
-        val h = from_json(grammar_for_language(lang).expect(lang)).expect(lang)
-
-        assert(h.load_warnings().len() == 0, s"${lang}: ${join(h.load_warnings().view(), "; ")}")
 
 @test("bundled: avin tokenizes a declaration, a number and a comment")
 bundled_avin_tokens()
@@ -85,7 +134,7 @@ bundled_avin_tokens()
 
 @test("bundled: lavin sets prose apart and colours the program lines and an avin fence as Avin")
 bundled_lavin_tokens()
-    val h = from_json(grammar_for_extension("lavin").expect("lavin")).expect("loads")
+    val h = carried().highlighter("text.lavin").expect("loads")
 
     // A program line: indented four columns.
     val prog = h.tokenize_line("    val n = 42", h.initial_state()).expect("tokenizes")
@@ -144,9 +193,7 @@ bundled_category_of_scopes_bare()
 
 @test("bundled: a language or extension the package carries no grammar for is None")
 bundled_absent()
-    // `grammars/scala.tmLanguage.json` is a cut-down fixture of the Scala suite's, not Scala's
-    // grammar, so it is not offered.
-    for name in ["scala", "c", "", "pythonx", "txt", ".py"]
+    for name in ["java", "terraform", "", "pythonx", "txt", ".py"]
         assert(grammar_for_language(name).is_none(), name)
         assert(grammar_for_extension(name).is_none(), name)
 

@@ -6,7 +6,7 @@ the tokens themselves, for a renderer of your own.
 
 ```hocon
 dependencies {
-  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.3.1" }
+  highlighter { git = "github.com/sysl-lang/highlighter", version = "0.4.0" }
 }
 ```
 
@@ -40,18 +40,22 @@ what every one of these grammars is written and tested against (see *How it toke
 
 | | |
 |---|---|
-| `from_json(text, mode = classes()) -> Result[Highlighter, string]` | a highlighter over a grammar's `.tmLanguage.json` text, or why it is not one |
+| `from_json(text, mode = classes()) -> Result[Highlighter, string]` | a highlighter over one grammar's `.tmLanguage.json` text, or why it is not one |
 | `grammar_from_json(text) -> Result[Grammar, string]` and `highlighter(g, mode)` | the same in two steps |
 | `h.highlight(code) -> string` | HTML: each line's tokens escaped and wrapped in a `<span>` naming its category, lines joined by `\n`; no `<pre>` around it |
 | `h.tokens(code) -> Buf[Buf[Token]]` | the structured form: one list per line, adjacent tokens with the same scopes merged; each line's texts concatenated are the line |
 | `h.initial_state() -> LineState` | the state before a document's first line — the only one under which `\A` holds |
 | `h.tokenize_line(line, state, limit = 20000) -> Result[LineTokens, string]` | one line's tokens, merged as `tokens` merges them, and the state after it; refused for a line holding a newline or a state another grammar made — see *A line at a time* |
 | `LineTokens(tokens, state)`, `LineState` | what `tokenize_line` answers; a state is opaque, never changes, copies as a reference, and has `==` |
-| `grammar_for_language(name)`, `grammar_for_extension(ext) -> Option[string]` | the `.tmLanguage.json` text of a grammar this package carries, for `from_json` — see *The grammars* |
+| `carried()`, `registry()`, `registry_from(supply) -> Registry` | the grammars that may include one another: this package's, none yet, or what a function answers for a scope name — see *Languages inside languages* |
+| `reg.add(grammar)`, `reg.add_json(text)`, `reg.inject(scope, into)` | add a grammar; inject one into another's text |
+| `reg.highlighter(scope, mode)`, `reg.from_json(text, mode) -> Result[Highlighter, string]` | a highlighter whose includes the registry resolves, by scope name, or over a grammar it adds |
+| `scope_for_language(name)`, `scope_for_extension(ext) -> Option[string]` | the scope name of a grammar this package carries |
+| `grammar_for_language(name)`, `grammar_for_extension(ext)`, `grammar_for_scope(scope) -> Option[string]` | its `.tmLanguage.json` text — see *The grammars* |
 | `Token(text, scopes)` | a piece of a line and its scopes, outermost first — the grammar's scope, then one per enclosing rule and capture |
 | `category_of_scopes(scopes: []const string)` | what `h.category_of` answers for a token with that scope stack (outermost first), without building a `Token` |
 | `category(scope)`, `h.category_of(token)` | the rendering category of a scope; a token's is read from its whole scope stack: its innermost scope that has one, where a `punctuation.definition.*` scope defers to the nearest enclosing one that has one (a string's quotes are `string`, a comment's marker `comment`) |
-| `h.load_warnings() -> Buf[string]` | every pattern that did not compile, with Oniguruma's reason; the rule holding it is left out and the rest of the grammar works |
+| `h.load_warnings() -> Buf[string]` | every pattern of the grammar that does not compile, with Oniguruma's reason (the rule holding it is left out and the rest works), and every include of a grammar nobody supplies, naming both scopes |
 | `Classes(prefix)`, `classes()`, `Inline(theme)` | how `highlight` writes a span: `class="hl-keyword"`, or `style="color:#c678dd"` |
 | `one_dark()` … `catppuccin_mocha()` | thirteen themes: One Dark and Light, Monokai, Dracula, Solarized Dark and Light, GitHub Dark and Light, Nord, Gruvbox Dark and Light, Tokyo Night, Catppuccin Mocha |
 | `escape_html(s)` | `&`, `<`, `>` and `"` as entities |
@@ -70,6 +74,58 @@ what every one of these grammars is written and tested against (see *How it toke
 | `variable` | `variable` |
 | `support` | `type` where it holds `type`, `function` where it holds `function`, else none |
 | `punctuation` | `punctuation` |
+
+## Languages inside languages
+
+A page of HTML holds CSS and JavaScript, a Markdown fence any language at all. A TextMate grammar says so
+with `{"include": "source.css"}`, and a `Registry` is where the grammar it names is found. **`carried()`
+is the registry of every grammar this package has**:
+
+```sysl
+import sh.sysl.highlighter.{carried, scope_for_language}
+
+main()
+    val html = carried().highlighter("text.html.basic").expect("carried")
+
+    println(html.highlight("<style>p { color: red; }</style>"))
+
+    val page = carried().highlighter(scope_for_language("md").expect("carried")).expect("carried")
+
+    println(page.highlight("```js\nconst x = 1;\n```"))
+```
+
+A registry of your own holds the grammars you give it, and `registry_from` one that asks a function for
+the rest:
+
+```sysl
+import sh.sysl.highlighter.{Highlighter, registry}
+
+both(html: string, css: string) -> Result[Highlighter, string]
+    val reg = registry()
+
+    reg.add_json(css)?
+    reg.from_json(html)
+```
+
+- **Grammars may be added in any order and include each other in a cycle**, even from their top-level
+  lists, on which VS Code's tokenizer overflows its stack. A highlighter looks its
+  includes up when it first tokenizes; a grammar added after that is for the highlighters that come
+  after. `load_warnings` before the first text answers for the grammars there at the time, so ask it when
+  all are added.
+- **`source.css` is all of that grammar's rules, `source.css#name` one of its repository, `$self` the
+  grammar the include is written in, and `$base` the grammar the text started in** — as in VS Code.
+- **An include nobody supplies is a warning naming both scopes**: `'text.html.basic' includes
+  'source.css', and no grammar supplies 'source.css'`. The rule that holds nothing else is dropped.
+- **Nothing is read before text needs it.** A grammar is parsed, and a rule's patterns compiled, when text
+  first reaches them: a page with three languages in it costs three, whatever else is carried.
+- **A grammar added stands in for one supplied** under the same scope name, so a site's own CSS grammar
+  colours its HTML's `<style>` too.
+- **Injections**: a grammar's own `injections` apply in documents of its language, and
+  `reg.inject("todo.scope", "source.x")` applies the rules of a grammar with an `injectionSelector` inside
+  another's text, as an extension's `injectTo` does. `L:` and `R:`, exclusions and alternatives are read
+  as VS Code reads them.
+
+`from_json(text)` is a grammar on its own: what it includes from others is plain, and is in its warnings.
 
 ## A line at a time
 
@@ -157,13 +213,17 @@ itself against VS Code's rendering (see *The corpus*):
   to the end of its line or a `while` matched there, when it holds where that match ended; **`\A`**
   holds on the document's first line only;
 - **a rule whose every pattern is missing is dropped** — a pair or a list of `patterns` whose
-  includes all name another grammar, a `#name` the repository lacks, or a rule dropped the same way —
+  includes all name a scope nobody supplies, a `#name` the repository lacks, or a rule dropped the same way —
   so its `begin` never matches;
 - **a name may hold several scopes**, separated by spaces (`string.json support.type.property-name.json`),
   and `$1` or `${1:/downcase}` in a name is the group's text;
 - **captures** apply to the `end` as well where a rule has only `captures`, layer over group 0's scope,
   and a capture with `patterns` has its text tokenized again with them;
 - **`applyEndPatternLast`** makes the `end` lose a tie with an inner rule rather than win it;
+- **another grammar's rules** are followed through a `Registry`, and **injections** apply, their selectors
+  read by vscode-textmate's own rules (see *Languages inside languages*);
+- **a list of `patterns` with a `repository` of its own** gives the rules written in it those names first;
+- **`\z`** holds at the end of a capture's text and nowhere in a line, as VS Code rewrites it;
 - **VS Code's loop guards**: a rule matching nothing where the line stands ends the line's matching,
   and a pair that opens and closes in one place, or opens again where it already is, does not loop.
 
@@ -174,28 +234,21 @@ index on a tie — so a line costs one search per token rather than one per rule
 Scala port's engine read `\w` as ASCII and `\b` as Unicode, a combination no setting of the C library
 gives; here `\w+` takes `naïve` whole, and `\bif\b` finds no keyword inside `síif` — as in VS Code.
 
-**Not here, and each one says why:**
-
-- **one grammar including another** (`source.css`, `source.js`) is not followed — HTML's `<style>` and
-  `<script>` bodies are plain. The Scala highlighter did not follow them either; doing it means a
-  registry of grammars, which is a design of its own.
-- **injections** (`injections`, `injectionSelector`) are not read; no grammar here has one.
-- **`\A` in an `end` or `while` pattern** is not rewritten after the first line; no grammar here
-  writes one.
+**Not here**: a rule inside a list with its own `repository` sees the names written around it, where
+vscode-textmate gives a rule the names around whichever include reached it first. No grammar carried here
+tells the two apart.
 
 ## The corpus, and how it is checked
 
-`equivalence/` holds a page of each of the thirteen test languages and the Scala suite's own inputs,
-and two Markdown pages — nested quotes and lists, paragraph continuation, indented code, HTML blocks,
-front matter, and a fence for every embedded language — 26 files, with `<name>.vscode.html` beside
-each: what VS Code's tokenizer — vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1 — makes of it with the
-same grammar, rendered as `Classes("hl-")` renders. Markdown's blocks mostly carry no colour, so its
-pages also have `<name>.vscode.scopes`, every token's full scope list. `tools/vscode-oracle.js` writes
-them; how to run it is at its top.
+`equivalence/` holds 48 pages: one or more of each language here but Avin, sysl and HOCON, the Scala suite's own
+inputs, two Markdown pages of nested quotes and lists, paragraph continuation, indented code,
+HTML blocks and front matter, and pages that embed the others — HTML's style and script, a Markdown fence
+of every carried language, a Vue component, PHP's and Ruby's heredocs, Literate Avin. Beside each,
+`<name>.vscode.html` is what VS Code's tokenizer — vscode-textmate 9.3.2 on vscode-oniguruma 2.0.1 — makes of
+it with the same grammars, rendered as `Classes("hl-")` renders, and `<name>.vscode.scopes` every token's
+full scope list. `tools/vscode-oracle.js` writes them; how to run it is at its top.
 
-**609 of the 611 lines agree byte for byte**, and the two that do not are HTML's embedded style and
-script; the Markdown pages agree scope for scope as well. The Scala highlighter agrees on 230 of the
-first 476.
+**All 1084 lines agree, scope for scope.** The Scala highlighter agrees on 230 of the first 476.
 
 **The port was first made faithful and measured against the Scala highlighter itself**: over the same
 24 files it reproduced the Scala output byte for byte, all 24, once `end` back-references were left
@@ -203,7 +256,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 
 ## The tests
 
-305, all against something outside the code under test:
+334, all against something outside the code under test:
 
 | file | | |
 |---|---|---|
@@ -211,16 +264,17 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 | `grammar_tests.sysl` | 111 | the Scala `RealWorldGrammarTests`, test for test, over the vendored grammars |
 | `vscode_tests.sysl` | 21 | each VS Code rule above, every exact expectation confirmed against vscode-textmate |
 | `port_tests.sysl` | 27 | `\b`/`\w` (`síif`, `realíssimo`, `naïve`), back-references, character boundaries, the error paths, the renderer, `Languages` and the Markdown composition |
-| `equivalence_tests.sysl` | 4 | the corpus against VS Code, and the Markdown pages scope for scope |
+| `equivalence_tests.sysl` | 3 | the corpus against VS Code, colour for colour and scope for scope |
+| `registry_tests.sysl` | 26 | grammars that include one another: order, cycles, `$self` and `$base`, one rule of another grammar, lazy supply, what is missing and its warnings, states between highlighters, a list's own repository, injections and their selectors, `\z` and `\A` — the token lists confirmed against vscode-textmate — and HTML, Markdown, Vue and Literate Avin through `carried()` |
 | `while_tests.sysl` | 11 | `begin`/`while` rules against vscode-textmate: a quote in a list in a quote, a `begin`/`end` pair inside one, back-references, `\G`, an empty line, the last line, a `while` that never matches or does not compile, `whileCaptures` with `patterns`, line-at-a-time; and the dropping of a rule whose every pattern is missing |
 | `lines_tests.sysl` | 19 | `tokenize_line` against `tokens` over the whole corpus, state equality (an unchanged end, a comment opened and closed, a heredoc's `end` made from its `begin`), comments and strings spanning lines, `\A`, the byte limit (1 MB, a split character, zero, pairs and `\G` across a cut line), and what is refused |
-| `bundled_tests.sysl` | 10 | the carried grammars against the files in `grammars/`, byte for byte; names, extensions, case and absences |
+| `bundled_tests.sysl` | 13 | the carried grammars against the files in `grammars/`, byte for byte, every pattern compiled; names, scopes, extensions, case and absences; the scopes no carried grammar supplies |
 | `markdown_hocon_tests.sysl` | 27 | the Markdown and HOCON grammars: every construct's scopes, a fence for each embedded language and its aliases, the closing rules of longer and tilde fences, indented code and paragraph continuation, HTML blocks and front matter, this repository's own `README.md` and `sysl.hocon`, and the categories |
-| `readme_tests.sysl` | 4 | this README's examples, as written here, and what they print |
+| `readme_tests.sysl` | 5 | this README's examples, as written here, and what they print |
 | `sysl_grammar_tests.sysl` | 27 | sysl's own grammar against the sysl reference's lexical rules: nested comments, doc tags, text blocks, holes, escapes, number suffixes, `:=`, the contextual words |
 
 **No Scala test's expectation changed.** All 148 pass as written; the loading tests are stronger here,
-asserting that no pattern of any of the thirteen grammars is refused. `PARITY.md` maps every Scala
+asserting that no pattern of any of those thirteen grammars is refused. `PARITY.md` maps every Scala
 test to the test here that covers it.
 
 The fixes the Scala highlighter carried are here with their tests: a keyword is not found inside a
@@ -235,84 +289,87 @@ machine's prebuilt library, so the run says nothing about its C.
 
 ## The grammars
 
-`grammars/` carries the thirteen grammars the Scala suite runs against, as that repository vendored
-them from VS Code's built-in extensions (XML from Atom's), and sysl's own. **A program can take them
-from the package**: `grammar_for_language(name)` and `grammar_for_extension(ext)` answer a grammar's
-text, embedded while compiling (`embed`), so nothing has to sit beside the executable. Only a program
-that calls one of them carries the grammars — about 1.2 MB for all of them; one that brings its own
-pays nothing.
+`grammars/` carries 40 grammars. **A program can take them from the package**: `carried()` has them all by
+scope name, and `grammar_for_language(name)`, `grammar_for_extension(ext)` and `grammar_for_scope(scope)`
+answer a grammar's text, embedded while compiling (`embed`), so nothing has to sit beside the executable.
+Only a program that calls one of them carries the grammars — about 2.5 MB for all of them; one that brings
+its own pays nothing.
 
-| grammar | names | extensions | SHA-256 |
-|---|---|---|---|
-| `avin.tmLanguage.json` | `avin` | `avin` | `180db6d021b1758b09a2d42101c1a3338594677b0530e744b5d0753d670853a8` |
-| `lavin.tmLanguage.json` | `lavin` | `lavin` | `ce24047a96ea4998805110a4479f96cf96cd038f19ccca1312a5e630ff269811` |
-| `markdown.tmLanguage.json` | `markdown`, `md` | `md`, `markdown` | `9a2590a15eaa3674b499fcea38d183d2e466962fc2887b464b6e5704e6a6ce33` |
-| `hocon.tmLanguage.json` | `hocon` | `hocon`, `conf` | `f6ad336f679e014950b1cea4d94bd32c27fe360a9fe48782af8fe0eb9cce3e81` |
-| `bash.tmLanguage.json` | `bash`, `shell`, `sh`, `zsh` | `sh`, `bash`, `zsh`, `ksh` | `838a597b9bbc29bcfc89ca0190118550ae57517ec3e4b4baa1f8500edcf601d1` |
-| `css.tmLanguage.json` | `css` | `css` | `9678e7410bd051eafc1ad51d3c8562885a17e7d61602d76cc5030d06520724cd` |
-| `go.tmLanguage.json` | `go` | `go` | `de8f2fa64ff273ecd3bfd815164c460e2e406759fb7c8ffabf6cb3639a0efc5f` |
-| `html.tmLanguage.json` | `html` | `html`, `htm`, `xhtml` | `80dedf4fb27e88889ac8fb72763954a6d2660502c686f4415208d8c8d00352cd` |
-| `javascript.tmLanguage.json` | `javascript`, `js`, `jsx` | `js`, `jsx`, `mjs`, `cjs` | `db6f17f15bc4f5e860a3b8fa6055a69720a53df845c8d5121cdc4f128c16291f` |
-| `json.tmLanguage.json` | `json` | `json`, `jsonc` | `d7238f1cc9033993b9816b0945cab4bb8ea108de0399663c551f28f913e94c70` |
-| `python.tmLanguage.json` | `python`, `py` | `py`, `pyi`, `pyw` | `ca981430eb3df004f4955bb7cba51ad06c4d8408d168c81eec7059d7d9aec5c8` |
-| `rust.tmLanguage.json` | `rust`, `rs` | `rs` | `cf54f0f146f8216d80b4982a8ca565ba00b4a94e781e20ac7a7333114797d1a1` |
-| `scala.tmLanguage.json` | — | — | `7214593745f861c47321a41eb9baf84d4ee59609ca5c0301833618b0c2976f09` |
-| `tsx.tmLanguage.json` | `tsx` | `tsx` | `532fb887df3117e9f4eaf5d3ea1e850114fb6899fe3d3ddabedb153bec08b32a` |
-| `typescript.tmLanguage.json` | `typescript`, `ts` | `ts`, `mts`, `cts` | `4e92e0d7de560217d6c8d3236d85e6e17a5d77825b15729a230c761743122661` |
-| `xml.tmLanguage.json` | `xml` | `xml`, `svg`, `xsd`, `xsl`, `xslt`, `plist` | `bb51c7b202f20254772c88f86889e0dbcdc734e045b950fe25c0a23b591203d7` |
-| `yaml.tmLanguage.json` | `yaml`, `yml` | `yaml`, `yml` | `f350b4e6b7f2a3f5153ebad52918a9851d9fa2bb5245cbb4a03fb85cda1b2b2e` |
-| `sysl.tmLanguage.json` | `sysl` | `sysl` | `11a795c84cbb5b789e9e25096e9404995f4b3d692f1a1f43b05c00bdc4675103` |
+| grammar | scope | other names | extensions | from | licence |
+|---|---|---|---|---|---|
+| `avin` | `source.avin` | | `avin` | the avin repository | ISC |
+| `bash` | `source.shell` | `shell`, `sh`, `zsh` | `sh`, `bash`, `zsh`, `ksh` | [better-shell-syntax](https://github.com/jeff-hykin/better-shell-syntax) | MIT |
+| `c` | `source.c` | | `c`, `h` | [better-c-syntax](https://github.com/jeff-hykin/better-c-syntax) | MIT |
+| `cpp` | `source.cpp` | `c++` | `cpp`, `cc`, `cxx`, `hpp`, `hh`, `hxx` | [better-cpp-syntax](https://github.com/jeff-hykin/better-cpp-syntax) | MIT |
+| `css` | `source.css` | | `css` | [vscode-css](https://github.com/microsoft/vscode-css) | MIT |
+| `diff` | `source.diff` | `patch` | `diff`, `patch` | [diff.tmbundle](https://github.com/textmate/diff.tmbundle) | TextMate |
+| `dockerfile` | `source.dockerfile` | `docker` | `dockerfile` | [moby](https://github.com/moby/moby) | Apache 2.0 |
+| `fish` | `source.fish` | | `fish` | [vscode-fish](https://github.com/bmalehorn/vscode-fish) | MIT |
+| `go` | `source.go` | | `go` | [go-syntax](https://github.com/worlpaker/go-syntax) | MIT |
+| `graphql` | `source.graphql` | `gql` | `graphql`, `graphqls`, `gql` | [graphiql](https://github.com/graphql/graphiql) | MIT |
+| `hocon` | `source.hocon` | | `hocon`, `conf` | written here | ISC |
+| `html` | `text.html.basic` | | `html`, `htm`, `xhtml` | [html.tmbundle](https://github.com/textmate/html.tmbundle) | TextMate |
+| `html-derivative` | `text.html.derivative` | | | [html.tmbundle](https://github.com/textmate/html.tmbundle) | TextMate |
+| `javascript` | `source.js` | `js`, `jsx` | `js`, `jsx`, `mjs`, `cjs` | [TypeScript-TmLanguage](https://github.com/microsoft/TypeScript-TmLanguage) | MIT |
+| `json` | `source.json` | | `json`, `jsonl` | [vscode-JSON.tmLanguage](https://github.com/microsoft/vscode-JSON.tmLanguage) | MIT |
+| `jsonc` | `source.json.comments` | | `jsonc`, `json5` | [vscode-JSON.tmLanguage](https://github.com/microsoft/vscode-JSON.tmLanguage) | MIT |
+| `kotlin` | `source.kotlin` | `kt` | `kt`, `kts` | [vscode-kotlin](https://github.com/fwcd/vscode-kotlin) | MIT |
+| `lavin` | `text.lavin` | | `lavin` | the avin repository | ISC |
+| `less` | `source.css.less` | | `less` | [Better-Less](https://github.com/radium-v/Better-Less) | MIT |
+| `makefile` | `source.makefile` | `make` | `mk`, `mak` | [make.tmbundle](https://github.com/fadeevab/make.tmbundle) | MIT |
+| `markdown` | `text.html.markdown` | `md` | `md`, `markdown` | [vscode-markdown-tm-grammar](https://github.com/microsoft/vscode-markdown-tm-grammar) | MIT |
+| `php` | `source.php` | | `php` | [language-php](https://github.com/KapitanOczywisty/language-php) | MIT |
+| `powershell` | `source.powershell` | `pwsh`, `ps1` | `ps1`, `psm1`, `psd1` | [EditorSyntax](https://github.com/PowerShell/EditorSyntax) | MIT |
+| `python` | `source.python` | `py` | `py`, `pyi`, `pyw` | [MagicPython](https://github.com/MagicStack/MagicPython) | MIT |
+| `ruby` | `source.ruby` | `rb` | `rb`, `rake`, `gemspec` | [ruby-lsp](https://github.com/Shopify/ruby-lsp) | MIT |
+| `rust` | `source.rust` | `rs` | `rs` | [rust-syntax](https://github.com/dustypomerleau/rust-syntax) | MIT |
+| `scala` | `source.scala` | | `scala`, `sc`, `sbt` | written for the Scala highlighter | ISC |
+| `scss` | `source.css.scss` | | `scss` | [language-sass](https://github.com/atom/language-sass) | MIT |
+| `sql` | `source.sql` | | `sql` | [vscode-mssql](https://github.com/microsoft/vscode-mssql) | MIT |
+| `squiggly` | `source.squiggly` | | `squiggly` | written for [juicer](https://github.com/sysl-lang/juicer) | ISC |
+| `swift` | `source.swift` | | `swift` | [swift-tmlanguage](https://github.com/jtbandes/swift-tmlanguage) | MIT |
+| `sysl` | `source.sysl` | | `sysl` | the sysl repository | ISC |
+| `toml` | `source.toml` | | `toml` | [taplo](https://github.com/tamasfe/taplo) | MIT |
+| `tsx` | `source.tsx` | | `tsx` | [TypeScript-TmLanguage](https://github.com/microsoft/TypeScript-TmLanguage) | MIT |
+| `typescript` | `source.ts` | `ts` | `ts`, `mts`, `cts` | [TypeScript-TmLanguage](https://github.com/microsoft/TypeScript-TmLanguage) | MIT |
+| `vue` | `text.html.vue` | | `vue` | [language-tools](https://github.com/vuejs/language-tools) | MIT |
+| `vue-directives`, `vue-interpolations` | `vue.directives`, `vue.interpolations` | | | [language-tools](https://github.com/vuejs/language-tools), injected into `vue` by `carried()` | MIT |
+| `xml` | `text.xml` | | `xml`, `svg`, `xsd`, `xsl`, `xslt`, `plist` | [language-xml](https://github.com/atom/language-xml) | MIT |
+| `yaml` | `source.yaml` | `yml` | `yaml`, `yml` | [yaml.tmbundle](https://github.com/textmate/yaml.tmbundle) | TextMate |
 
-Names and extensions are matched in any case. **The Scala grammar is not offered**: it is a cut-down
-fixture of the Scala suite's own, not Scala's grammar. Each of VS Code's grammars is its upstream
-project's work, under that project's licence; each file's `information_for_contributors` and
-`version` name the repository and commit it was converted from.
+Names and extensions are matched in any case. **`THIRD-PARTY-NOTICES.txt` holds each project's copyright
+line, licence and the commit its grammar was taken from; a program that embeds the grammars distributes
+copies of them and owes those notices.** Only permissively licensed grammars are carried: Java's (EPL) and
+HashiCorp's for HCL and Terraform (MPL) are not, and a program may add them to a registry itself. The
+Scala grammar is a small one, and colours less than the others do.
 
 `sysl.tmLanguage.json` is sysl's own grammar, the subject of `sysl_grammar_tests.sysl`.
 It is a byte-identical copy of `docs/grammars/sysl.tmLanguage.json` at sysl commit
 [`faf3b48a`](https://github.com/sysl-lang/sysl/commit/faf3b48a1a50cd8a3a184c8d6db00b876d2c37b0);
-a change to it is made there and copied here.
+a change to it is made there and copied here. `avin.tmLanguage.json` and `lavin.tmLanguage.json` are
+likewise copies of Avin's and Literate Avin's grammars, from the avin repository's
+`editors/vscode/syntaxes/`; Literate Avin includes `source.avin`, so its program lines are coloured
+through a registry that has Avin's.
 
-`avin.tmLanguage.json` and `lavin.tmLanguage.json` are Avin's and Literate Avin's grammars from the
-avin repository (`editors/vscode/syntaxes/`, ISC like this package). Literate Avin includes
-`source.avin` from outside its file, and an `include` here resolves only within the grammar given to
-`from_json`, so `lavin.tmLanguage.json` is generated: `node tools/make-lavin.js
-<avin repo>/editors/vscode/syntaxes grammars` copies the Avin grammar byte for byte and writes
-Literate Avin with Avin's rules merged into its repository under an `avin-` prefix. Re-run it when the
-avin grammars change; the scopes are unchanged.
-
-`hocon.tmLanguage.json` was written for this package from the HOCON specification, ISC like it: keys
+`hocon.tmLanguage.json` was written for this package from the HOCON specification: keys
 (dotted, quoted, ahead of `=`, `:`, `+=` or `{`), `"` and `"""` strings, numbers with their units,
 `true`/`false`/`null`, `//` and `#` comments, `${a.b}` and `${?a}` substitutions, and `include`.
 
-`markdown.tmLanguage.json` is **VS Code's own Markdown grammar, generated with the fenced languages
-merged in**: `node tools/make-markdown.js grammars`. The source is carried unchanged as
+`markdown.tmLanguage.json` is **VS Code's own Markdown grammar with fences added** for the languages here
+that it has none for — Avin, sysl, Literate Avin, HOCON (`conf` too), fish, GraphQL, Kotlin, Squiggly, TOML
+and Vue — written by `node tools/make-markdown.js grammars`. The source is carried unchanged as
 `tools/vscode-markdown.tmLanguage.json` — `extensions/markdown-basics/syntaxes/markdown.tmLanguage.json`
 from [microsoft/vscode at `6d8ab973`](https://github.com/microsoft/vscode/blob/6d8ab9737d58fc5eaf07e2ae6553b38183a5de47/extensions/markdown-basics/syntaxes/markdown.tmLanguage.json)
 (SHA-256 `ff4c245072aa0628b298481de17a1c8026b1587410bbb8ab74f3c29cc0f19b9e`), itself converted from
 [microsoft/vscode-markdown-tm-grammar](https://github.com/microsoft/vscode-markdown-tm-grammar) at
-`0812fc4b`, **MIT, Copyright (c) Microsoft 2018** (`tools/vscode-markdown.LICENSE.txt`). It was chosen
-over writing `while` rules into 0.2.5's own grammar because it is the grammar every Markdown editor's
-colours are written against, its blocks are already CommonMark's shape (block quotes, lists,
-paragraphs and indented code are `while` rules; HTML blocks, front matter and setext headings are
-there), and it can be checked against VS Code scope for scope — the corpus does — where a grammar of
-our own would have no reference.
+`0812fc4b`, **MIT, Copyright (c) Microsoft 2018**. It is the grammar every Markdown editor's colours are
+written against, its blocks are CommonMark's shape, and it can be checked against VS Code scope for scope.
 
-**A fenced block naming `avin`, `sysl`, `lavin`, `bash` (`sh`, `shell`, `zsh`), `json` (`jsonc`), `yaml`
-(`yml`) or `hocon` (`conf`) is coloured as that language**, and so is YAML front matter. An `include`
-here resolves only within the grammar given to `from_json`, so the tool merges each language's rules
-into the Markdown grammar's repository under a `<language>-` prefix, as `make-lavin.js` does, points
-VS Code's includes of those grammars' scopes at them, and adds fence rules for Avin, sysl, Literate Avin
-and HOCON in VS Code's shape, ahead of its own (so `conf` is HOCON, not INI). A fence for any other
-language includes a grammar not carried here, so that rule is dropped and the fence is VS Code's fence
-of no known language; its body, and that of a fence naming none, is `markup.raw.block.markdown`, as an
-indented block's is — the one scope added to VS Code's. Re-run the tool when any of these grammars
-change.
-
-As in VS Code with no HTML grammar beside it, **an HTML block other than a comment is a paragraph**: its
-rules include only the HTML grammar. An embedded scope is VS Code's name for it —
-`meta.embedded.block.shellscript` for the shell, `meta.embedded.block.jsonc` for `jsonc`. A shell fence
-indented under a list item is not coloured, in VS Code either; a JSON or YAML one is.
+**A fence is coloured as its language where the registry has that grammar**, HTML blocks as HTML and front
+matter as YAML. Any other fence is VS Code's fence of no known language, whose body is
+`markup.raw.block.markdown`, as an indented block's is — the one scope added to VS Code's. An embedded scope
+is VS Code's name for it — `meta.embedded.block.shellscript` for the shell. A shell fence indented under a
+list item is not coloured, in VS Code either; a JSON or YAML one is.
 
 The scopes need no new category. `category` reads `markup.heading` as `function`, bold, italic and
 strikethrough as `type`, inline code and raw blocks as `string`, link targets as `variable`, quotes as
@@ -322,4 +379,5 @@ strikethrough as `type`, inline code and raw blocks as `string`, link targets as
 
 ## Licence
 
-ISC, as `LICENSE` says.
+ISC, as `LICENSE` says; the carried grammars are under their own projects' licences, in
+`THIRD-PARTY-NOTICES.txt`.

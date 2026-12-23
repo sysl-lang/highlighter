@@ -8,7 +8,7 @@ import sysl.text.{from_utf8, join, split}
 // The carried Markdown and HOCON grammars: the scopes of every construct, the fenced blocks that are
 // coloured as the language they name, and the categories the scopes map to.
 
-private hl(ext: string) -> Highlighter = from_json(grammar_for_extension(ext).expect(ext)).expect("the grammar loads")
+private hl(ext: string) -> Highlighter = carried().highlighter(scope_for_extension(ext).expect(ext)).expect("the grammar loads")
 
 // Every line of `text`, in order from the initial state: each line's tokens, and the state after the last.
 private lines_of(h: Highlighter, text: string) -> (Buf[Buf[Token]], LineState)
@@ -396,7 +396,7 @@ markdown_embedded_fences()
         ("shell", "shellscript", "echo hi", "echo", "support.function.builtin.shell"),
         ("zsh", "shellscript", "echo hi", "echo", "support.function.builtin.shell"),
         ("json", "json", "{\"a\": 1}", "1", "constant.numeric.json"),
-        ("jsonc", "jsonc", "{\"a\": 1}", "1", "constant.numeric.json"),
+        ("jsonc", "jsonc", "{\"a\": 1}", "1", "constant.numeric.json.comments"),
         ("yaml", "yaml", "a: [1, true]", "a", "entity.name.tag.yaml"),
         ("yml", "yaml", "a: [1, true]", "a", "entity.name.tag.yaml"),
         ("hocon", "hocon", "a = 1", "1", "constant.numeric.hocon"),
@@ -460,7 +460,7 @@ markdown_fence_shapes()
 @test("markdown: any other fence, and a fence naming no language, is set as written")
 markdown_plain_fences()
     val h = hl("md")
-    val (ls, st) = lines_of(h, "```text\nval n = 42 # not code\n```\n\n```\nbare\n```\n\n```js\nvar x = 1\n```")
+    val (ls, st) = lines_of(h, "```text\nval n = 42 # not code\n```\n\n```\nbare\n```\n\n```java\nvar x = 1\n```")
 
     expect(h, ls, "val n = 42 # not code", "markup.raw.block.markdown", "string")
     expect(h, ls, "bare", "markup.raw.block.markdown", "string")
@@ -468,10 +468,10 @@ markdown_plain_fences()
     assert(holds(tok(ls, "text"), "fenced_code.block.language"))
     assert_eq(h.category_of(tok(ls, "text")), "type")
 
-    // VS Code's fence for JavaScript includes a grammar not carried here, so it is dropped and the
+    // VS Code's fence for Java includes a grammar not carried here, so it is dropped and the
     // fence is the one for no known language.
-    assert(holds(tok(ls, "js"), "fenced_code.block.language"))
-    assert(!holds(tok(ls, "var x = 1"), "meta.embedded.block.javascript"))
+    assert(holds(tok(ls, "java"), "fenced_code.block.language"))
+    assert(!holds(tok(ls, "var x = 1"), "meta.embedded.block.java"))
     assert(st == settled(h))
 
 @test("markdown: a fence indented under a list item is still coloured")
@@ -511,11 +511,12 @@ markdown_html_and_front_matter()
     assert(holds(tok(ls, "after"), "meta.paragraph.markdown"))
     assert(st == settled(h))
 
-    // Any other HTML block's rules include only the HTML grammar, so they are dropped, and it is a
-    // paragraph, as in VS Code with no HTML grammar beside it.
-    val (div, _) = lines_of(h, "<div class=\"x\">\n  <b>bold</b>\n</div>\n")
+    // Any other HTML block is coloured as HTML, until an empty line.
+    val (div, _) = lines_of(h, "<div class=\"x\">\n  <b>bold</b>\n</div>\n\nafter")
 
-    assert(holds(tok(div, "  <b>bold</b>"), "meta.paragraph.markdown"))
+    expect(h, div, "div", "entity.name.tag.html", "function")
+    expect(h, div, "b", "entity.name.tag.html", "function")
+    assert(holds(tok(div, "after"), "meta.paragraph.markdown"))
 
     // Front matter only opens on the document's first line.
     val (late, _) = lines_of(h, "\n---\ntitle: x\n---")

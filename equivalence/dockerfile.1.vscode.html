@@ -1,0 +1,9 @@
+<span class="hl-comment">#</span><span class="hl-comment"> syntax=docker/dockerfile:1</span>
+<span class="hl-keyword">FROM</span> golang:1.22 <span class="hl-keyword">AS</span> build
+<span class="hl-keyword">ARG</span> VERSION=<span class="hl-string">&quot;1.0&quot;</span>
+<span class="hl-keyword">WORKDIR</span> /src
+<span class="hl-keyword">COPY</span> --from=build . .
+<span class="hl-keyword">RUN</span> go build -o /app ./... &amp;&amp; \
+    echo <span class="hl-string">&quot;done $VERSION&quot;</span>
+<span class="hl-keyword">ENTRYPOINT</span> [<span class="hl-string">&quot;/app&quot;</span>, <span class="hl-string">&quot;--port&quot;</span>, <span class="hl-string">&quot;80&quot;</span>]
+<span class="hl-keyword">ONBUILD</span> <span class="hl-keyword">RUN</span> echo hi

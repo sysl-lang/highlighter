@@ -1,0 +1,21 @@
+package app.main
+
+import kotlin.math.max
+
+/** A doc comment. */
+@Serializable
+data class Point(val x: Int, var y: Double = 1.5)
+
+sealed interface Shape<out T : Any>
+
+fun <T> List<T>.second(): T? = if (size > 1) this[1] else null
+
+suspend fun main(args: Array<String>) {
+    val p = Point(0xFF, 2.0)
+    // interpolation
+    println("p is ${p.x + 1} and $p\n")
+    when (p.x) {
+        in 1..9 -> return
+        else -> throw IllegalStateException("""raw $p""")
+    }
+}

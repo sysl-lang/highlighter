@@ -1,0 +1,22 @@
+CC ?= gcc
+OBJS := $(patsubst %.c,%.o,$(wildcard *.c))
+
+.PHONY: all clean
+
+all: app ## build
+
+app: $(OBJS)
+	@$(CC) -o $@ $^ -lm
+
+%.o: %.c
+	$(CC) -c $< -o $@
+
+ifeq ($(OS),Windows_NT)
+  EXT = .exe
+else
+  EXT =
+endif
+
+# remove what was made
+clean:
+	-rm -f $(OBJS) app$(EXT)
