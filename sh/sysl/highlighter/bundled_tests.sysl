@@ -9,27 +9,66 @@ import sysl.text.{Search, join}
 
 private carried_languages() -> []string = ["avin", "bash", "c", "cpp", "css", "diff", "dockerfile", "fish", "go", "graphql", "hocon", "html", "html-derivative", "javascript", "json", "jsonc", "kotlin", "lavin", "less", "makefile", "markdown", "php", "powershell", "python", "ruby", "rust", "scala", "scss", "sql", "squiggly", "swift", "sysl", "toml", "tsx", "typescript", "vue", "vue-directives", "vue-interpolations", "xml", "yaml"]
 
-@test("bundled: every carried grammar is its file in grammars/, byte for byte, and every pattern of it compiles")
+@test("bundled: every carried grammar is its file in grammars/, byte for byte, every pattern of it compiles, and it has every rule it includes")
 bundled_all()
-    var found: Buf[string] = buf()
-
     for lang in carried_languages()
         val text = grammar_for_language(lang).expect(lang)
 
         assert(text == grammar_text(lang), lang)
 
-        for m in from_json(text).expect(lang).mistakes().view()
-            assert(!m.message.starts_with("regex compile failed"), s"${lang}: ${m.message}")
-
-            val name = m.message[m.message.index_of("includes '").unwrap() + 10..<m.message.index_of("', and").unwrap()]
-
-            found.push(s"${lang}${name}")
-        end for
+        // Among the rest, so that an include of another carried grammar's rule is looked up too.
+        for h in [from_json(text).expect(lang), carried().highlighter(scope_for_language(lang).expect(lang)).expect(lang)]
+            for m in h.mistakes().view() do assert(false, s"${lang}: ${m.message}")
     end for
-
-    // Rules these grammars include and do not have, as their authors publish them.
-    assert_eq(join(found.view(), " "), "bash#arithmetic_dollar bash#line_continuation_character c#string_context cpp#preprocessor_number_literal cpp#string_escaped_char graphql#literal-quasi-embedded graphql#graphql-object-type kotlin#type-constraint less#at-viewport swift#constraint swift#member-references")
 end bundled_all
+
+// Whether every token of `line` from `from` to `to`, both included, is under `scope`.
+private spans(line: []const Token, scope: string, from: string, to: string) -> bool
+    var inside = false
+
+    for t in line
+        if t.text == from then inside = true
+        if inside && !has_scope(t, scope) then return false
+        if inside && t.text == to then return true
+
+    false
+end spans
+
+@test("bundled: bash's $((...)) is arithmetic wherever it stands, with what is nested in it, and a subshell in a subshell is not")
+bundled_bash_arithmetic()
+    val h = carried().highlighter("source.shell").expect("loads")
+
+    for text in ["echo $((1 + 2))", "n=$((1 + 2))", "echo \"$((1 + 2))\"", "x=$(echo $((1 + 2)))", "[[ $((1 + 2)) -eq 3 ]]"]
+        val ts = h.tokenize_line(text, h.initial_state()).expect("tokenizes").tokens
+
+        assert(spans(ts.view(), "meta.arithmetic.shell", "$((", "))"), text)
+        assert_eq(h.category_of(token_of(ts, "1")), "number")
+        assert_eq(h.category_of(token_of(ts, "+")), "keyword")
+
+    // The parentheses inside close before the two that end it, and a command inside is a command.
+    val nested = h.tokenize_line("echo $((2 * (a + (b)))) $(( $(date) - 1 )) end", h.initial_state()).expect("tokenizes").tokens
+
+    assert(has_scope(token_of(nested, "date"), "entity.name.command.shell"))
+    assert(!has_scope(token_of(nested, "end"), "meta.arithmetic.shell"))
+
+    // With no `))` on its line it may as well be a subshell that begins with another.
+    val shells = h.tokenize_line("wc $((echo 12; echo 13) | sort)", h.initial_state()).expect("tokenizes")
+
+    assert(has_scope(token_of(shells.tokens, "sort"), "entity.name.command.shell"))
+    assert(shells.state == h.tokenize_line("ls", h.initial_state()).expect("tokenizes").state)
+end bundled_bash_arithmetic
+
+@test("bundled: a number after #line in C++ and a member in a condition in Swift are coloured, as the rules their grammars name have it")
+bundled_mended_includes()
+    val cpp = carried().highlighter("source.cpp").expect("loads")
+
+    for text in ["#line 42 \"a.y\"", "#pragma pack(42)"]
+        assert_eq(cpp.category_of(token_of(cpp.tokenize_line(text, cpp.initial_state()).expect("tokenizes").tokens, "42")), "number")
+
+    val swift = carried().highlighter("source.swift").expect("loads")
+    val ts = swift.tokenize_line("if user.name == nil { }", swift.initial_state()).expect("tokenizes").tokens
+
+    assert(has_scope(token_of(ts, "name"), "variable.other.swift"))
 
 @test("bundled: the files in grammars/ are the carried grammars, and each is found by its own scope name")
 bundled_scopes()

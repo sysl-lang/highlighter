@@ -1,0 +1,3 @@
+#line 42 "parser.y"
+#pragma pack(push, 8)
+int after = 1;

@@ -1,0 +1,13 @@
+echo $((1 + 2))
+count=$((count + 1))
+echo "sum: $((a * 0x1F)) of $((2 * (a + (b - 3)))) done"
+elapsed=$(( $(date +%s) - start ))
+now=`echo $((n % 7))` && next
+x=$(echo $((2 * (a + b))) two) three
+if [[ $((n % 2)) -eq 0 ]]; then echo even; fi
+kill $((echo 12; echo 13) | sort)
+total=$((1 +
+  2))
+echo after
+arr[$((i + 1))]="v"
+((i++))

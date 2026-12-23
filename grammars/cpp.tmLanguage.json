@@ -383,9 +383,6 @@
 								},
 								{
 									"include": "#backslash_escapes"
-								},
-								{
-									"include": "#string_escaped_char"
 								}
 							]
 						},
@@ -5980,7 +5977,7 @@
 					"include": "#string_context"
 				},
 				{
-					"include": "#preprocessor_number_literal"
+					"include": "#d9bc4796b0b_preprocessor_number_literal"
 				},
 				{
 					"include": "#line_continuation_character"
@@ -10457,7 +10454,7 @@
 					"name": "entity.other.attribute-name.pragma.preprocessor.cpp"
 				},
 				{
-					"include": "#preprocessor_number_literal"
+					"include": "#d9bc4796b0b_preprocessor_number_literal"
 				},
 				{
 					"include": "#line_continuation_character"

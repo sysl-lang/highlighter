@@ -543,9 +543,6 @@
 				},
 				{
 					"include": "#at-supports"
-				},
-				{
-					"include": "#at-viewport"
 				}
 			]
 		},

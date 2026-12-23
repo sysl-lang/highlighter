@@ -159,10 +159,17 @@ main()
 ```
 
 Each `Mistake` carries the scope name of the grammar it is in, which for one met through an include is
-not the highlighter's own. That is how a program reports the mistakes of its users' grammars and leaves
-out the rest: **seven of the carried grammars — bash, C, C++, GraphQL, Kotlin, Less and Swift —
-include a few rules they do not have**, as their authors publish them. VS Code passes over these in
-silence, and nothing is coloured differently for them.
+not the highlighter's own. That is how a program tells the mistakes of its users' grammars from the
+rest. **The carried grammars have none.** Seven of them — bash, C, C++, GraphQL, Kotlin, Less and
+Swift — include rules they do not have as their authors publish them, and are mended here:
+
+| grammar | the include | here |
+|---|---|---|
+| bash | `#arithmetic_dollar` | the rule its source has commented out, so `$((1 + 2))` is arithmetic and no subshell; it begins only where `))` follows on the line, and holds commands and nested parentheses |
+| bash, C | `#line_continuation_character`, `#string_context` | `#line_continuation`, `#strings` |
+| C++ | `#preprocessor_number_literal` | the rule under the name it has, so the number after `#line` is coloured |
+| Swift | `#member-references` | `#member-reference`, so the member in `if a.b {` is coloured |
+| C++, GraphQL, Kotlin, Less, Swift | `#string_escaped_char`, `#literal-quasi-embedded`, `#graphql-object-type`, `#type-constraint`, `#at-viewport`, `#constraint` | taken out, which changes no colour |
 
 ## A line at a time
 
@@ -277,7 +284,7 @@ tells the two apart.
 
 ## The corpus, and how it is checked
 
-`equivalence/` holds 49 pages: one or more of each language here but Avin, sysl and HOCON, the Scala suite's own
+`equivalence/` holds 52 pages: one or more of each language here but Avin, sysl and HOCON, the Scala suite's own
 inputs, two Markdown pages of nested quotes and lists, paragraph continuation, indented code,
 HTML blocks and front matter, and pages that embed the others — HTML's style and script, a Markdown fence
 of every carried language, a Vue component, PHP's and Ruby's heredocs, Literate Avin, a squiggly template. Beside each,
@@ -293,7 +300,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 
 ## The tests
 
-353, all against something outside the code under test:
+356, all against something outside the code under test:
 
 | file | | |
 |---|---|---|
@@ -305,7 +312,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 | `registry_tests.sysl` | 26 | grammars that include one another: order, cycles, `$self` and `$base`, one rule of another grammar, lazy supply, what is missing and its warnings, states between highlighters, a list's own repository, injections and their selectors, `\z` and `\A` — the token lists confirmed against vscode-textmate — and HTML, Markdown, Vue and Literate Avin through `carried()` |
 | `while_tests.sysl` | 11 | `begin`/`while` rules against vscode-textmate: a quote in a list in a quote, a `begin`/`end` pair inside one, back-references, `\G`, an empty line, the last line, a `while` that never matches or does not compile, `whileCaptures` with `patterns`, line-at-a-time; and the dropping of a rule whose every pattern is missing |
 | `lines_tests.sysl` | 19 | `tokenize_line` against `tokens` over the whole corpus, state equality (an unchanged end, a comment opened and closed, a heredoc's `end` made from its `begin`), comments and strings spanning lines, `\A`, the byte limit (1 MB, a split character, zero, pairs and `\G` across a cut line), and what is refused |
-| `bundled_tests.sysl` | 13 | the carried grammars against the files in `grammars/`, byte for byte, every pattern compiled and the rules they include and lack listed; names, scopes, extensions, case and absences; the scopes no carried grammar supplies |
+| `bundled_tests.sysl` | 17 | the carried grammars against the files in `grammars/`, byte for byte, every pattern compiled and every rule they include there; arithmetic in bash, and the other includes mended; names, scopes, extensions, case and absences; the scopes no carried grammar supplies |
 | `markdown_hocon_tests.sysl` | 27 | the Markdown and HOCON grammars: every construct's scopes, a fence for each embedded language and its aliases, the closing rules of longer and tilde fences, indented code and paragraph continuation, HTML blocks and front matter, this repository's own `README.md` and `sysl.hocon`, and the categories |
 | `readme_tests.sysl` | 6 | this README's examples, as written here, and what they print |
 | `mistakes_tests.sysl` | 18 | mistakes told apart from missing grammars, all of them and those text has met, what each is filed under, language names, and squiggly's tags inside its HTML |

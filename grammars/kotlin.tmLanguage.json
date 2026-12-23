@@ -90,9 +90,6 @@
                     "include": "#variable-declaration"
                 },
                 {
-                    "include": "#type-constraint"
-                },
-                {
                     "include": "#type-annotation"
                 },
                 {

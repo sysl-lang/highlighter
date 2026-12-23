@@ -1,0 +1,2 @@
+if user.name == other.name { greet() }
+while queue.count > 0 { queue.pop() }

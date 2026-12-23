@@ -226,7 +226,7 @@ The six `tests.sysl` rows below about categories (from "a string's quotes" to "c
 | vscode_tests.sysl: newline: YAML's comment does not run on into the next line | VsCodeParityTests.scala: newline: YAML's comment does not run on into the next line |
 | port_tests.sysl: python: a string closes on the quote it opened with, and the code after it is code | VsCodeParityTests.scala: python: a string closes on the quote it opened with, and the code after it is code |
 | port_tests.sysl: text that is not JSON is refused, with the reader's diagnostic | Tests.scala: text that is not JSON is refused, with the reader's diagnostic |
-| equivalence_tests.sysl: the corpus holds 49 files | VsCodeParityTests.scala: the corpus holds 24 files, each with VS Code's rendering beside it |
+| equivalence_tests.sysl: the corpus holds 52 files | VsCodeParityTests.scala: the corpus holds 24 files, each with VS Code's rendering beside it |
 | port_tests.sysl: tokens over non-ASCII text concatenate back to each line | VsCodeParityTests.scala: tokens over non-ASCII text concatenate back to each line |
 | port_tests.sysl: two pairs open at once each close on their own text | Tests.scala: two pairs open at once each close on their own text |
 | port_tests.sysl: vscode-textmate's own rule: every backslash-digit is a reference | Tests.scala: vscode-textmate's own rule: every backslash-digit is a reference |
