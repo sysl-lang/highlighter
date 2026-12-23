@@ -3,13 +3,13 @@
 // This is the block a consumer writes to reach it:
 //
 //     dependencies {
-//       highlighter { git = "github.com/sysl-lang/highlighter", version = "0.4.1" }
+//       highlighter { git = "github.com/sysl-lang/highlighter", version = "0.4.2" }
 //     }
 //
 // The module a program imports is `sh.sysl.highlighter`.
 package {
   name    = "highlighter"
-  version = "0.4.1"
+  version = "0.4.2"
 
   // The compiler this was last written and tested against.
   sysl = "0.22.0"
