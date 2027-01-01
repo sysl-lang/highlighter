@@ -18,6 +18,7 @@ package {
 dependencies {
   oniguruma { git = "github.com/sysl-lang/oniguruma", version = "0.1.6" }
   json      { git = "github.com/sysl-lang/json", version = "0.2.6" }
+  xml       { git = "github.com/sysl-lang/xml", version = "0.3.2" }
 }
 
 // The composition with Markdown is checked by the suite and costs a consumer nothing: a program that

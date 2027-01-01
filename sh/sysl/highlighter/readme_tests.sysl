@@ -116,3 +116,10 @@ readme_mistakes_met()
     val said = readme_mistakes()
 
     assert(said.starts_with("source.x: regex compile failed: ( — "), said)
+
+@test("README: a grammar in XML")
+readme_xml()
+    val text = "<plist version=\"1.0\"><dict><key>scopeName</key><string>source.toy</string><key>fileTypes</key><array><string>toy</string></array><key>patterns</key><array><dict><key>match</key><string>zap</string><key>name</key><string>keyword.toy</string></dict></array></dict></plist>"
+
+    assert_eq(head_of(text).expect("a grammar").file_types[0], "toy")
+    assert_eq(from_text(text).expect("a grammar").highlight("a zap"), "a <span class=\"hl-keyword\">zap</span>")

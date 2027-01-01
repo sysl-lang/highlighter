@@ -194,6 +194,11 @@ from_json(text: string, mode: RenderMode = classes()) -> Result[Highlighter, str
 
     Ok(highlighter(g, mode))
 
+/** As `from_json`, over the text of a grammar's file in either form, JSON or TextMate's XML: see
+ * `grammar_from_text`.
+ */
+from_text(text: string, mode: RenderMode = classes()) -> Result[Highlighter, string] = Ok(highlighter(grammar_from_text(text)?, mode))
+
 /** The rendering category of a TextMate scope — `keyword`, `string`, `comment`, `number`, `type`,
  * `function`, `variable` or `punctuation` — or `""` where the scope carries no colour of its own.
  * The first segment decides, and a few look further:

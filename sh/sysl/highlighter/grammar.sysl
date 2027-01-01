@@ -4,8 +4,9 @@ import sh.sysl.json.{Json, parse}
 import sh.sysl.parsing.source_of
 import sysl.buf.{Buf, buf}
 import sysl.container.{Map, map}
+import sysl.text.Search
 
-// A TextMate grammar, as the JSON a `.tmLanguage.json` file holds.
+// A TextMate grammar, as the JSON a `.tmLanguage.json` file holds, or the XML of a `.tmLanguage`.
 //
 // **Only the keys the tokenizer acts on are read**, and every other key is ignored — a grammar from
 // VS Code carries `information_for_contributors`, `version`, `$schema` and the like. A key the
@@ -93,6 +94,64 @@ grammar_from_json(text: string) -> Result[Grammar, string]
     dec.grammar(doc)
 end grammar_from_json
 
+/** A grammar read from the text of its file, in either form that TextMate grammars have: JSON, a
+ * `.tmLanguage.json`, or the older property list in XML, a `.tmLanguage`. Which it is, is seen in the text.
+ */
+grammar_from_text(text: string) -> Result[Grammar, string]
+    val doc = document_in(text)?
+
+    var dec = Decoder(0, 0, buf())
+
+    dec.grammar(doc)
+end grammar_from_text
+
+/** What a grammar says of itself, without its rules. */
+struct GrammarHead
+    scope_name: string
+    name: Option[string]
+
+    /** The ends of the names of files in the language, without the dot, as `py`, or whole names, as
+     * `Makefile`; none where the grammar says nothing of them.
+     */
+    file_types: Buf[string]
+
+/** What the grammar in `text`, in either form, says of itself, or why it is no grammar. Its rules are not
+ * looked at, so a mistake in one of them is not found here.
+ */
+head_of(text: string) -> Result[GrammarHead, string]
+    val doc = document_in(text)?
+    var dec = Decoder(0, 0, buf())
+
+    Ok(GrammarHead(scope_of(doc)?, opt_string(doc, "name")?, dec.strings(doc, "fileTypes")?.unwrap_or(buf())))
+end head_of
+
+// The value in the text of a grammar's file, in whichever form it is.
+private document_in(text: string) -> Result[Json, string]
+    val from = if text.starts_with("\u{feff}") then text["\u{feff}".len..] else text
+    val at = from.trim_start()
+
+    if at.starts_with("<") then return json_value(at)
+
+    // Text in YAML or CSON begins with a word, a quote, a comment or a `---`.
+    if at.len > 0 && "{[\"".index_of(at[0..<1]).is_none() && !at.bytes[0].is_digit()
+        return Err("a grammar is read from JSON or from the XML of TextMate, and this is neither; where it is YAML or CSON, its authors make the JSON from it")
+
+    val src = source_of("grammar.json", from)
+
+    parse(src) match
+        Ok(d) -> Ok(d)
+        Err(d) -> Err(d.render(src))
+end document_in
+
+private scope_of(doc: Json) -> Result[string, string]
+    if !doc.is_object() then return Err("a grammar is a JSON object")
+
+    doc.get("scopeName") match
+        Some(Json.Str(s)) -> Ok(s)
+        Some(_) -> Err("'scopeName' is not a string")
+        None -> Err("the grammar has no 'scopeName'")
+end scope_of
+
 private struct Decoder
     next: usize
 
@@ -107,13 +166,7 @@ private struct Decoder
         id
 
     grammar(*self, doc: Json) -> Result[Grammar, string]
-        if !doc.is_object() then return Err("a grammar is a JSON object")
-
-        val scope = doc.get("scopeName") match
-            Some(Json.Str(s)) -> s
-            Some(_) -> return Err("'scopeName' is not a string")
-            None -> return Err("the grammar has no 'scopeName'")
-
+        val scope = scope_of(doc)?
         val name = opt_string(doc, "name")?
         val file_types = self.strings(doc, "fileTypes")?
 

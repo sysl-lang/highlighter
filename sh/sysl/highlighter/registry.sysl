@@ -49,6 +49,19 @@ struct Registry
 
         Ok(highlighter_in(self, g, mode))
 
+    /** As `add_json`, for the text of a grammar's file in either form, JSON or TextMate's XML. */
+    add_text(self, text: string) -> Result[Grammar, string]
+        val g = grammar_from_text(text)?
+
+        self.add(g)
+        Ok(g)
+
+    /** As `from_json`, for a text in either form. */
+    from_text(self, text: string, mode: RenderMode = classes()) -> Result[Highlighter, string]
+        val g = self.add_text(text)?
+
+        Ok(highlighter_in(self, g, mode))
+
     /** The grammar with a scope name: the one added, or else the one supplied. `Ok(None)` where there is
      * neither, and `Err` where the text supplied is no grammar.
      */
@@ -118,7 +131,7 @@ struct Registry
             Read(g) -> Ok(Some(g))
             Refused(why) -> Err(why)
             Text(text) ->
-                grammar_from_json(text) match
+                grammar_from_text(text) match
                     Ok(g) ->
                         self.supplied.put(scope, Read(g))
                         Ok(Some(g))
@@ -139,7 +152,7 @@ private enum Supplied
 /** A registry holding no grammar. */
 registry() -> Registry = Registry(map(), map(), None, map())
 
-/** A registry that asks `supply` for the `.tmLanguage.json` text of each scope name no grammar was added
- * for — once each, and only when something includes it or asks for it.
+/** A registry that asks `supply` for the text, in JSON or in TextMate's XML, of the grammar of each scope name
+ * that none was added for — once each, and only when something includes it or asks for it.
  */
 registry_from(supply: &Fn(string) -> Option[string]) -> Registry = Registry(map(), map(), Some(supply), map())

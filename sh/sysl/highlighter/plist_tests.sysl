@@ -1,0 +1,150 @@
+module sh.sysl.highlighter
+@tests
+
+import sh.sysl.json.{Json, parse}
+import sh.sysl.parsing.source_of
+import sysl.buf.{Buf, buf}
+import sysl.text.{Search, StrBuilder, join, str_builder}
+
+// Grammars in the XML of TextMate, and what a grammar says of itself.
+
+private const HEAD = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+
+private plist(inner: string) -> string = HEAD + "<plist version=\"1.0\">" + inner + "</plist>"
+
+// A JSON value as a property list has it.
+private write(out: *StrBuilder, j: Json)
+    j match
+        Obj(members) ->
+            out.push("<dict>\n")
+
+            for m in members.view()
+                // A property list has no null, and a key without a value is not there.
+                m.value match
+                    Null -> continue
+                    _ -> ()
+
+                out.push("<key>" + escape_html(m.key) + "</key>")
+                write(out, m.value)
+
+            out.push("</dict>\n")
+        Arr(items) ->
+            out.push("<array>")
+
+            for it in items.view()
+                write(out, it)
+
+            out.push("</array>\n")
+        Str(s) -> out.push("<string>" + escape_html(s) + "</string>\n")
+        Int(n) -> out.push(s"<integer>${n}</integer>")
+        Bool(b) -> out.push(if b then "<true/>" else "<false/>")
+        _ -> out.push("<string></string>")
+end write
+
+private as_plist(json: string) -> string
+    val doc = parse(source_of("g", json)) match
+        Ok(d) -> d
+        Err(_) -> return ""
+
+    var out = str_builder()
+
+    write(&out, doc)
+    plist(out.finish())
+end as_plist
+
+private refused(text: string) -> string = grammar_from_text(text) match
+    Ok(_) -> "read"
+    Err(e) -> e
+
+private tokens_of(h: Highlighter, code: string) -> string
+    var out: Buf[string] = buf()
+
+    for line in h.tokens(code).view()
+        for t in line.view()
+            out.push(t.text + "|" + join(t.scopes.view(), " "))
+
+    join(out.view(), "\n")
+
+@test("XML: a grammar with each kind of rule colours as its JSON does")
+plist_rules()
+    val json = raw"""
+        { "scopeName": "source.toy", "fileTypes": ["toy"],
+          "patterns": [ { "include": "#note" }, { "begin": "\"", "end": "\"", "applyEndPatternLast": 1, "name": "string.toy",
+            "beginCaptures": { "0": { "name": "punctuation.definition.string.toy" } },
+            "patterns": [ { "match": "\\\\.", "name": "constant.character.escape.toy" } ] } ],
+          "repository": { "note": { "match": "(<)(a & b)", "captures": { "1": { "name": "keyword.toy" }, "2": { "name": "comment.toy" } } } } }
+        """
+    val code = "x <a & b \"q\\\"r\" y\n\"two\nlines\""
+
+    assert_eq(tokens_of(from_text(as_plist(json)).expect("the XML loads"), code), tokens_of(from_json(json).expect("the JSON loads"), code))
+
+@test("XML: every carried grammar, written as XML, is the same grammar")
+plist_carried()
+    for name in ["c", "css", "json", "xml", "yaml", "python", "bash", "markdown"]
+        val json = grammar_for_language(name).expect(name)
+        val code = "/* a */ x = \"b\" # c\n<p class='d'>if 1</p>\n- e: f\n"
+
+        assert_eq(tokens_of(from_text(as_plist(json)).expect(name), code), tokens_of(from_json(json).expect(name), code))
+
+@test("XML: one grammar asks for another, in either form, by a registry's supply")
+plist_supplied()
+    val inner = plist("<dict><key>scopeName</key><string>source.in</string><key>patterns</key><array><dict><key>match</key><string>zap</string><key>name</key><string>keyword.in</string></dict></array></dict>")
+    val reg = registry_from((scope) -> if scope == "source.in" then Some(inner) else None)
+    val h = reg.from_text("{ \"scopeName\": \"source.out\", \"patterns\": [ { \"include\": \"source.in\" } ] }").expect("it loads")
+
+    assert_eq(h.highlight("a zap"), "a <span class=\"hl-keyword\">zap</span>")
+    assert_eq(h.missing_includes().len(), 0)
+    assert_eq(reg.add_text(inner).expect("it loads").scope_name, "source.in")
+
+@test("either form may have a byte order mark and white space before it")
+plist_marks()
+    for text in ["{ \"scopeName\": \"source.x\" }", "<plist><dict><key>scopeName</key><string>source.x</string></dict></plist>"]
+        for before in ["", "\u{feff}", "\n  ", "\u{feff}\n"]
+            assert_eq(grammar_from_text(before + text).expect("it loads").scope_name, "source.x")
+
+@test("XML that is no property list, or no grammar, is refused with the reason")
+plist_refused()
+    assert(refused("<plist><dict>").starts_with("no XML: "), refused("<plist><dict>"))
+    assert_eq(refused("<html><p/></html>"), "no property list: its first element is <html>, and that of one is <plist>")
+    assert_eq(refused("<plist/>"), "no property list: a <plist> holds one value")
+    assert_eq(refused(plist("<dict/><dict/>")), "no property list: a <plist> holds one value")
+    assert_eq(refused(plist("<dict><string>x</string></dict>")), "a <dict> has a <string> without a <key> before it")
+    assert_eq(refused(plist("<dict><key>a</key><key>b</key></dict>")), "the key 'a' has no value")
+    assert_eq(refused(plist("<dict><key>a</key></dict>")), "the key 'a' has no value")
+    assert_eq(refused(plist("<dict><key>a</key><integer>one</integer></dict>")), "the <integer> 'one' is no whole number")
+    assert_eq(refused(plist("<dict><key>a</key><real>one</real></dict>")), "the <real> 'one' is no number")
+    assert_eq(refused(plist("<dict><key>a</key><thing/></dict>")), "a property list has no <thing>")
+    assert_eq(refused(plist("<array/>")), "a grammar is a JSON object")
+    assert_eq(refused(plist("<dict/>")), "the grammar has no 'scopeName'")
+
+@test("a grammar in YAML or CSON is refused, and the message says from what one is read")
+plist_other_forms()
+    for text in ["scopeName: source.x\n", "---\nscopeName: source.x\n", "%YAML 1.2\n---\n", "'scopeName': 'source.x'\n", "# a grammar\nname: 'X'\n"]
+        assert(refused(text).contains("YAML or CSON"), refused(text))
+
+    for text in ["", "{ not", "[1]", "\"x\"", "1"]
+        assert(!refused(text).contains("YAML"), refused(text))
+
+@test("the head of a grammar is its scope, its name and its endings, whatever its rules are")
+head_read()
+    val h = head_of("{ \"scopeName\": \"source.x\", \"name\": \"X\", \"fileTypes\": [\"x\", \"Xfile\"], \"patterns\": 3 }").expect("a head")
+
+    assert_eq(h.scope_name, "source.x")
+    assert_eq(h.name, Some("X"))
+    assert_eq(join(h.file_types.view(), " "), "x Xfile")
+    assert_eq(head_of(plist("<dict><key>scopeName</key><string>source.y</string></dict>")).expect("a head").file_types.len(), 0)
+    assert(head_of("{}").is_err())
+    assert(head_of("{ \"scopeName\": \"source.x\", \"fileTypes\": [1] }").is_err())
+
+@test("a property list as JSON keeps every kind of value")
+plist_json()
+    val text = plist("<dict><key>a &amp; b</key><array><true/><false/><integer> -3 </integer><real>0.5</real><string>&lt;\"q\"&gt;</string><string/></array><key>d</key><date>2026-12-31T00:00:00Z</date></dict>")
+
+    assert_eq(json_of_plist(text).expect("it reads"), "{\"a & b\":[true,false,-3,0.5,\"<\\\"q\\\">\",\"\"],\"d\":\"2026-12-31T00:00:00Z\"}")
+    assert(json_of_plist("{}").is_err())
+
+@test("XML: a comment and CDATA in a property list are read as XML reads them")
+plist_comments()
+    val text = plist("<dict><!-- the scope --><key>scopeName</key><string><![CDATA[source.<x>]]></string></dict>")
+
+    assert_eq(grammar_from_text(text).expect("it loads").scope_name, "source.<x>")

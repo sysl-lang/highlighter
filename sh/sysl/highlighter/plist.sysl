@@ -1,0 +1,88 @@
+module sh.sysl.highlighter
+
+import sh.sysl.json.{Json, Member}
+import sh.sysl.xml.{Tree, XmlError}
+import sysl.buf.{Buf, buf}
+import sysl.text.{Search, parse_long, parse_real}
+
+// Apple's property lists in XML, the older form of TextMate's files: a `.tmLanguage` and a `.tmTheme`.
+//
+// A `<dict>` is an object, an `<array>` an array, a `<string>`, a `<date>` and a `<data>` a string, an
+// `<integer>` and a `<real>` a number, and `<true/>` and `<false/>` the words. So a file in this form is
+// read exactly as its JSON form is.
+
+/** The JSON text with the same content as a property list in XML, or why the text is not one. */
+json_of_plist(text: string) -> Result[string, string] = Ok(s"${json_value(text)?}")
+
+// The value a property list in XML holds.
+private[highlighter] json_value(text: string) -> Result[Json, string]
+    val t = sh.sysl.xml.parse(text) match
+        Ok(t) -> t
+        Err(e) -> return Err(s"no XML: ${e}")
+
+    val top = t.document_element().unwrap()
+
+    if t.name(top).local != "plist" then return Err(s"no property list: its first element is <${t.name(top).qname}>, and that of one is <plist>")
+
+    val inner = t.elements(top)
+
+    if inner.len() != 1 then return Err("no property list: a <plist> holds one value")
+
+    plist_value(t, inner[0])
+end json_value
+
+private plist_value(t: Tree, i: usize) -> Result[Json, string]
+    val kind = t.name(i).local
+
+    if kind == "dict" then return plist_dict(t, i)
+
+    if kind == "array"
+        var items: Buf[Json] = buf()
+
+        for e in t.elements(i).view()
+            items.push(plist_value(t, e)?)
+
+        return Ok(Json.Arr(items))
+
+    if kind == "true" then return Ok(Json.Bool(true))
+    if kind == "false" then return Ok(Json.Bool(false))
+
+    val written = t.text_content(i)
+
+    if kind == "string" || kind == "date" || kind == "data" then return Ok(Json.Str(written))
+
+    if kind == "integer"
+        return parse_long(written.trim()) match
+            Ok(n) -> Ok(Json.Int(n))
+            Err(_) -> Err(s"the <integer> '${written}' is no whole number")
+
+    if kind == "real"
+        return parse_real(written.trim()) match
+            Ok(x) -> Ok(Json.Real(x))
+            Err(_) -> Err(s"the <real> '${written}' is no number")
+
+    Err(s"a property list has no <${t.name(i).qname}>")
+end plist_value
+
+// Keys and values by turns.
+private plist_dict(t: Tree, i: usize) -> Result[Json, string]
+    var members: Buf[Member] = buf()
+    var key: Option[string] = None
+
+    for e in t.elements(i).view()
+        key match
+            None ->
+                if t.name(e).local != "key" then return Err(s"a <dict> has a <${t.name(e).qname}> without a <key> before it")
+
+                key = Some(t.text_content(e))
+            Some(k) ->
+                if t.name(e).local == "key" then return Err(s"the key '${k}' has no value")
+
+                members.push(Member(k, plist_value(t, e)?))
+                key = None
+    end for
+
+    key match
+        Some(k) -> Err(s"the key '${k}' has no value")
+        None -> Ok(Json.Obj(members))
+end plist_dict

@@ -41,6 +41,9 @@ what every one of these grammars is written and tested against (see *How it toke
 | | |
 |---|---|
 | `from_json(text, mode = classes()) -> Result[Highlighter, string]` | a highlighter over one grammar's `.tmLanguage.json` text, or why it is not one |
+| `from_text(text, mode)`, `grammar_from_text(text)`, `reg.from_text(text, mode)`, `reg.add_text(text)` | the same for a grammar's file in either form, JSON or TextMate's older XML, `.tmLanguage`; which it is, is seen in the text — see *The two forms of a grammar* |
+| `head_of(text) -> Result[GrammarHead, string]` | what a grammar in either form says of itself, `scope_name`, `name` and `file_types`, its rules not looked at |
+| `json_of_plist(text) -> Result[string, string]` | the JSON of a property list in XML, as a theme's `.tmTheme` is one |
 | `grammar_from_json(text) -> Result[Grammar, string]` and `highlighter(g, mode)` | the same in two steps |
 | `h.highlight(code) -> string` | HTML: each line's tokens escaped and wrapped in a `<span>` naming its category, lines joined by `\n`; no `<pre>` around it |
 | `h.tokens(code) -> Buf[Buf[Token]]` | the structured form: one list per line, adjacent tokens with the same scopes merged; each line's texts concatenated are the line |
@@ -133,6 +136,24 @@ both(html: string, css: string) -> Result[Highlighter, string]
 
 `from_json(text)` is a grammar on its own: what it includes from others is plain, and is in its
 `missing_includes`.
+
+## The two forms of a grammar
+
+Most grammars are JSON, and many repositories have only the older form of TextMate itself, a property list in
+XML. `from_text` and its companions read both, and so does a registry with what its `supply` answers: a
+`<dict>` is an object, an `<array>` an array, and the rules are read from them by the same code. A text in
+YAML or CSON, from which some authors make the JSON, is refused, and the message says so; so is a
+`.sublime-syntax`, which is YAML and another language.
+
+```sysl
+import sh.sysl.highlighter.{from_text, head_of}
+
+main()
+    val text = "<plist version=\"1.0\"><dict><key>scopeName</key><string>source.toy</string><key>fileTypes</key><array><string>toy</string></array><key>patterns</key><array><dict><key>match</key><string>zap</string><key>name</key><string>keyword.toy</string></dict></array></dict></plist>"
+
+    println(head_of(text).expect("a grammar").file_types[0])          // toy
+    println(from_text(text).expect("a grammar").highlight("a zap"))   // a <span class="hl-keyword">zap</span>
+```
 
 ## What is wrong with a grammar
 
@@ -300,7 +321,7 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 
 ## The tests
 
-356, all against something outside the code under test:
+366, all against something outside the code under test:
 
 | file | | |
 |---|---|---|
@@ -314,7 +335,8 @@ unresolved as the Scala port left them. Every difference since is one of the cha
 | `lines_tests.sysl` | 19 | `tokenize_line` against `tokens` over the whole corpus, state equality (an unchanged end, a comment opened and closed, a heredoc's `end` made from its `begin`), comments and strings spanning lines, `\A`, the byte limit (1 MB, a split character, zero, pairs and `\G` across a cut line), and what is refused |
 | `bundled_tests.sysl` | 17 | the carried grammars against the files in `grammars/`, byte for byte, every pattern compiled and every rule they include there; arithmetic in bash, and the other includes mended; names, scopes, extensions, case and absences; the scopes no carried grammar supplies |
 | `markdown_hocon_tests.sysl` | 27 | the Markdown and HOCON grammars: every construct's scopes, a fence for each embedded language and its aliases, the closing rules of longer and tilde fences, indented code and paragraph continuation, HTML blocks and front matter, this repository's own `README.md` and `sysl.hocon`, and the categories |
-| `readme_tests.sysl` | 6 | this README's examples, as written here, and what they print |
+| `readme_tests.sysl` | 7 | this README's examples, as written here, and what they print |
+| `plist_tests.sysl` | 9 | a grammar in XML against the same one in JSON, every carried grammar written as XML and read again; what is no property list, and no grammar in any form; the head of a grammar |
 | `mistakes_tests.sysl` | 18 | mistakes told apart from missing grammars, all of them and those text has met, what each is filed under, language names, and squiggly's tags inside its HTML |
 | `sysl_grammar_tests.sysl` | 27 | sysl's own grammar against the sysl reference's lexical rules: nested comments, doc tags, text blocks, holes, escapes, number suffixes, `:=`, the contextual words |
 
